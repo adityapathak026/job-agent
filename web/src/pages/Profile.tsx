@@ -1,0 +1,187 @@
+import { useEffect, useState } from "react";
+import { Alert, Box, Button, Card, CardContent, Checkbox, Chip, FormControlLabel, Grid, LinearProgress, Stack, TextField, Typography } from "@mui/material";
+import { api, del, post, put } from "../api";
+
+function Field({ label, value, onChange, type = "text", multiline = false, helper }: any) {
+  return <TextField fullWidth size="small" label={label} value={value ?? ""} type={type} multiline={multiline} minRows={multiline ? 2 : undefined}
+    helperText={helper} onChange={(e) => onChange(type === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value)} />;
+}
+function ListField({ label, value, onChange, helper }: any) {
+  return <TextField fullWidth size="small" label={label} helperText={helper || "comma-separated"} value={(value || []).join(", ")}
+    onChange={(e) => onChange(e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean))} />;
+}
+
+export default function ProfilePage() {
+  const [p, setP] = useState<any>(null);
+  const [missing, setMissing] = useState<string[]>([]);
+  const [resumes, setResumes] = useState<any[]>([]);
+  const [facts, setFacts] = useState<any[]>([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    const r = await api("/api/profile"); setP(r.profile); setMissing(r.missing_for_autonomy);
+    setResumes(await api("/api/resumes")); setFacts(await api("/api/profile/facts"));
+  };
+  useEffect(() => { load(); }, []);
+  const set = (path: string, v: any) => {
+    const next = structuredClone(p); const ks = path.split("."); let o = next;
+    for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]];
+    o[ks[ks.length - 1]] = v; setP(next);
+  };
+  const save = async () => {
+    setMsg("");
+    try { const r = await put("/api/profile", p); setP(r.profile); setMissing(r.missing_for_autonomy); setMsg("Saved."); } catch (e: any) { setMsg(e.message); }
+  };
+  const upload = async (f: File) => {
+    setBusy(true); setMsg("");
+    const fd = new FormData(); fd.append("file", f);
+    try {
+      const r = await api("/api/resumes", { method: "POST", body: fd });
+      if (r.note) setMsg(r.note);
+      setResumes(await api("/api/resumes"));
+      if (r.chars >= 200) setMsg("Uploaded. Reading your résumé with the model — this can take up to two minutes on the free tier…");
+      const pr = r.chars >= 200 ? await post(`/api/resumes/${r.id}/parse`) : { draft: null };
+      if (pr.degraded) setMsg("Uploaded, but no model tier answered in time — fill the fields below by hand (or retry later).");
+      if (pr.draft) {
+        r.draft = pr.draft;
+        const next = structuredClone(p);
+        const d = r.draft;
+        for (const k of ["identity", "employment", "education", "skills", "pitch"]) if (d[k]) next[k] = { ...next[k], ...Object.fromEntries(Object.entries(d[k]).filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && !v.length))) };
+        if (d.suggested_target_roles?.length && !next.preferences.target_roles.length) next.preferences.target_roles = d.suggested_target_roles;
+        setP(next); setMsg((m) => (m ? m + " " : "") + "Résumé parsed — review the pre-filled fields below, then Save.");
+      }
+      setResumes(await api("/api/resumes"));
+    } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
+  };
+
+  if (!p) return <LinearProgress />;
+  const sa = p.screening_answers || {};
+  const setSA = (k: string, v: string) => set("screening_answers", { ...sa, [k]: v });
+
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" alignItems="center" spacing={2}>
+        <Typography variant="h5" fontWeight={700} sx={{ flex: 1 }}>Profile</Typography>
+        <Button variant="contained" onClick={save}>Save</Button>
+      </Stack>
+      {missing.length > 0 && <Alert severity="warning">Before the agent can run unattended, fill: {missing.join(", ")}</Alert>}
+      {msg && <Alert severity="info" onClose={() => setMsg("")}>{msg}</Alert>}
+      <Typography variant="body2" color="text.secondary">This is the <b>only</b> source of facts the agent may state about you on a form. Anything not here becomes a question for you instead of a guess.</Typography>
+
+      <Card variant="outlined"><CardContent>
+        <Typography variant="h6" gutterBottom>Résumé</Typography>
+        <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+          <Button variant="outlined" component="label" disabled={busy}>Upload PDF / DOCX<input hidden type="file" accept=".pdf,.docx,.txt" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></Button>
+          {busy && <LinearProgress sx={{ width: 160 }} />}
+          {resumes.map((r) => <Chip key={r.id} label={`${r.filename}${r.is_primary ? " · primary" : ""}${r.chars < 200 ? " · no text" : ""}`} color={r.is_primary ? "primary" : "default"}
+            onClick={() => post(`/api/resumes/${r.id}/primary`).then(load)} onDelete={() => del(`/api/resumes/${r.id}`).then(load)} />)}
+        </Stack>
+      </CardContent></Card>
+
+      <Card variant="outlined"><CardContent>
+        <Typography variant="h6" gutterBottom>Identity</Typography>
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={4}><Field label="Full name" value={p.identity.full_name} onChange={(v: any) => set("identity.full_name", v)} /></Grid>
+          <Grid item xs={12} md={4}><Field label="Email" value={p.identity.email} onChange={(v: any) => set("identity.email", v)} /></Grid>
+          <Grid item xs={12} md={4}><Field label="Phone" value={p.identity.phone} onChange={(v: any) => set("identity.phone", v)} /></Grid>
+          <Grid item xs={12} md={4}><Field label="Location (city)" value={p.identity.location} onChange={(v: any) => set("identity.location", v)} /></Grid>
+          <Grid item xs={12} md={4}><Field label="Country" value={p.identity.country} onChange={(v: any) => set("identity.country", v)} /></Grid>
+          <Grid item xs={12} md={4}><Field label="Gender (optional)" value={p.identity.gender} onChange={(v: any) => set("identity.gender", v || null)} /></Grid>
+          <Grid item xs={12} md={4}><Field label="LinkedIn URL" value={p.identity.linkedin} onChange={(v: any) => set("identity.linkedin", v || null)} /></Grid>
+          <Grid item xs={12} md={4}><Field label="Portfolio URL" value={p.identity.portfolio} onChange={(v: any) => set("identity.portfolio", v || null)} /></Grid>
+          <Grid item xs={12} md={4}><Field label="GitHub URL" value={p.identity.github} onChange={(v: any) => set("identity.github", v || null)} /></Grid>
+        </Grid>
+      </CardContent></Card>
+
+      <Card variant="outlined"><CardContent>
+        <Typography variant="h6" gutterBottom>Employment & compensation</Typography>
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={3}><Field label="Current company" value={p.employment.current_company} onChange={(v: any) => set("employment.current_company", v)} /></Grid>
+          <Grid item xs={12} md={3}><Field label="Current title" value={p.employment.current_title} onChange={(v: any) => set("employment.current_title", v)} /></Grid>
+          <Grid item xs={6} md={2}><Field label="Total experience (yrs)" type="number" value={p.employment.total_experience_years} onChange={(v: any) => set("employment.total_experience_years", v ?? 0)} /></Grid>
+          <Grid item xs={6} md={2}><Field label="Notice period (days)" type="number" value={p.employment.notice_period_days} onChange={(v: any) => set("employment.notice_period_days", v ?? 0)} /></Grid>
+          <Grid item xs={12} md={2}>
+            <FormControlLabel control={<Checkbox checked={!!p.employment.currently_employed} onChange={(e) => set("employment.currently_employed", e.target.checked)} />} label="Employed" />
+            <FormControlLabel control={<Checkbox checked={!!p.employment.serving_notice} onChange={(e) => set("employment.serving_notice", e.target.checked)} />} label="Serving notice" />
+          </Grid>
+          <Grid item xs={6} md={2}><Field label={`Current (${p.compensation.unit})`} type="number" value={p.compensation.current} onChange={(v: any) => set("compensation.current", v)} /></Grid>
+          <Grid item xs={6} md={2}><Field label={`Expected (${p.compensation.unit})`} type="number" value={p.compensation.expected} onChange={(v: any) => set("compensation.expected", v)} /></Grid>
+          <Grid item xs={6} md={2}><Field label="Currency" value={p.compensation.currency} onChange={(v: any) => set("compensation.currency", v)} /></Grid>
+          <Grid item xs={6} md={2}><Field label="Unit (LPA/annual/monthly)" value={p.compensation.unit} onChange={(v: any) => set("compensation.unit", v)} /></Grid>
+          <Grid item xs={12} md={4}><Field label="Experience note (how to state it on forms)" value={p.employment.experience_note} onChange={(v: any) => set("employment.experience_note", v || null)} /></Grid>
+        </Grid>
+      </CardContent></Card>
+
+      <Card variant="outlined"><CardContent>
+        <Typography variant="h6" gutterBottom>Education</Typography>
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={3}><Field label="Degree" value={p.education.degree} onChange={(v: any) => set("education.degree", v)} /></Grid>
+          <Grid item xs={12} md={3}><Field label="Field" value={p.education.field} onChange={(v: any) => set("education.field", v)} /></Grid>
+          <Grid item xs={12} md={3}><Field label="University" value={p.education.university} onChange={(v: any) => set("education.university", v)} /></Grid>
+          <Grid item xs={6} md={2}><Field label="Highest qualification" value={p.education.highest_qualification} onChange={(v: any) => set("education.highest_qualification", v)} /></Grid>
+          <Grid item xs={6} md={1}><Field label="Grad year" type="number" value={p.education.graduation_year} onChange={(v: any) => set("education.graduation_year", v)} /></Grid>
+        </Grid>
+      </CardContent></Card>
+
+      <Card variant="outlined"><CardContent>
+        <Typography variant="h6" gutterBottom>What to look for</Typography>
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={6}><ListField label="Target roles" value={p.preferences.target_roles} onChange={(v: any) => set("preferences.target_roles", v)} helper="one search per role, e.g. Frontend Engineer, React Developer" /></Grid>
+          <Grid item xs={12} md={3}><Field label="Search location" value={p.preferences.search_location} onChange={(v: any) => set("preferences.search_location", v)} helper="typed into portal location boxes" /></Grid>
+          <Grid item xs={6} md={3}><ListField label="Work mode" value={p.preferences.work_mode} onChange={(v: any) => set("preferences.work_mode", v)} helper="Remote, Hybrid, On-site" /></Grid>
+          <Grid item xs={6} md={2}><Field label="Posted within (days)" type="number" value={p.preferences.posted_within_days} onChange={(v: any) => set("preferences.posted_within_days", v ?? 7)} /></Grid>
+          <Grid item xs={6} md={2}><Field label="Min exp filter" type="number" value={p.preferences.min_experience_filter_years} onChange={(v: any) => set("preferences.min_experience_filter_years", v ?? 0)} /></Grid>
+          <Grid item xs={6} md={2}><Field label="Max exp filter" type="number" value={p.preferences.max_experience_filter_years} onChange={(v: any) => set("preferences.max_experience_filter_years", v ?? 15)} /></Grid>
+          <Grid item xs={12} md={6}><FormControlLabel control={<Checkbox checked={!!p.preferences.open_to_relocation} onChange={(e) => set("preferences.open_to_relocation", e.target.checked)} />} label="Open to relocation" /></Grid>
+          <Grid item xs={12} md={4}><ListField label="Core skills" value={p.skills.core} onChange={(v: any) => set("skills.core", v)} /></Grid>
+          <Grid item xs={12} md={4}><ListField label="Secondary skills" value={p.skills.secondary} onChange={(v: any) => set("skills.secondary", v)} /></Grid>
+          <Grid item xs={12} md={4}><ListField label="Domain" value={p.skills.domain} onChange={(v: any) => set("skills.domain", v)} /></Grid>
+          <Grid item xs={12} md={6}><ListField label="Watched companies (ATS boards)" value={p.watched_companies} onChange={(v: any) => set("watched_companies", v)} helper="Greenhouse/Lever/Ashby board slugs, e.g. stripe, razorpay" /></Grid>
+        </Grid>
+      </CardContent></Card>
+
+      <Card variant="outlined"><CardContent>
+        <Typography variant="h6" gutterBottom>Pitch (grounds every free-text answer)</Typography>
+        <Grid container spacing={2}>
+          <Grid item xs={12}><Field label="Headline" value={p.pitch.headline} onChange={(v: any) => set("pitch.headline", v)} /></Grid>
+          <Grid item xs={12}><TextField fullWidth size="small" multiline minRows={3} label="Highlights (one per line — only true, concrete things you built)" value={(p.pitch.highlights || []).join("\n")} onChange={(e) => set("pitch.highlights", e.target.value.split("\n").filter(Boolean))} /></Grid>
+          <Grid item xs={12}><Field label="Why looking" value={p.pitch.why_looking} onChange={(v: any) => set("pitch.why_looking", v)} /></Grid>
+        </Grid>
+      </CardContent></Card>
+
+      <Card variant="outlined"><CardContent>
+        <Typography variant="h6" gutterBottom>Standard screening answers</Typography>
+        <Grid container spacing={2}>
+          {[["willing_to_relocate", "Willing to relocate?"], ["open_to_remote", "Open to remote?"], ["have_own_laptop", "Own laptop?"], ["requires_visa_sponsorship", "Requires visa sponsorship?"], ["authorized_to_work", "Authorized to work in your country?"], ["ready_to_start", "When can you start?"]].map(([k, l]) => (
+            <Grid item xs={12} md={4} key={k}><Field label={l} value={sa[k]} onChange={(v: any) => setSA(k, v)} /></Grid>
+          ))}
+          {(p.skills.core || []).slice(0, 6).map((s: string) => { const k = `years_${s.toLowerCase().replace(/[^a-z0-9]+/g, "")}`; return <Grid item xs={6} md={2} key={k}><Field label={`Years with ${s}`} value={sa[k]} onChange={(v: any) => setSA(k, v)} /></Grid>; })}
+        </Grid>
+      </CardContent></Card>
+
+      <Card variant="outlined"><CardContent>
+        <Typography variant="h6" gutterBottom>Exclusions (skip without asking)</Typography>
+        <Grid container spacing={2}>
+          <Grid item xs={12} md={4}><ListField label="Title words" value={p.exclusions.titles} onChange={(v: any) => set("exclusions.titles", v)} /></Grid>
+          <Grid item xs={12} md={4}><ListField label="Keywords anywhere" value={p.exclusions.keywords} onChange={(v: any) => set("exclusions.keywords", v)} /></Grid>
+          <Grid item xs={12} md={4}><ListField label="Companies" value={p.exclusions.companies} onChange={(v: any) => set("exclusions.companies", v)} /></Grid>
+          <Grid item xs={6} md={3}><Field label="Max experience required (yrs)" type="number" value={p.exclusions.max_experience_required_years} onChange={(v: any) => set("exclusions.max_experience_required_years", v)} /></Grid>
+          <Grid item xs={6} md={3}><Field label={`Min salary (${p.compensation.unit})`} type="number" value={p.exclusions.min_salary} onChange={(v: any) => set("exclusions.min_salary", v)} /></Grid>
+        </Grid>
+      </CardContent></Card>
+
+      <Card variant="outlined"><CardContent>
+        <Typography variant="h6" gutterBottom>Learned answers</Typography>
+        <Typography variant="body2" color="text.secondary" gutterBottom>Questions you answered from the "Needs you" page. Reused verbatim on future forms.</Typography>
+        {facts.map((f) => <Box key={f.id} sx={{ display: "flex", gap: 1, alignItems: "center", py: .5 }}><Typography variant="body2" sx={{ flex: 1 }}>{f.question} → <b>{f.answer}</b></Typography><Button size="small" onClick={() => del(`/api/profile/facts/${f.id}`).then(load)}>remove</Button></Box>)}
+        {!facts.length && <Typography variant="body2" color="text.secondary">None yet.</Typography>}
+      </CardContent></Card>
+
+      <Card variant="outlined" sx={{ borderColor: "warning.main" }}><CardContent>
+        <FormControlLabel control={<Checkbox checked={!!p.accepted_automation_risk} onChange={(e) => set("accepted_automation_risk", e.target.checked)} />}
+          label={<Typography variant="body2">I understand that LinkedIn, Indeed and Naukri prohibit automated applications in their terms and that my accounts may be restricted. The agent paces itself and caps applications, but it cannot remove this risk. I accept it.</Typography>} />
+      </CardContent></Card>
+      <Box><Button variant="contained" onClick={save}>Save</Button></Box>
+    </Stack>
+  );
+}

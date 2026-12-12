@@ -1,0 +1,8 @@
+{"url": "https://docs.google.com/forms/x", "inModal": false, "progress": null,
+ "heading": "UI Engineer II application", "fields": [
+   {"idx": 0, "tag": "input", "type": "text", "name": "name", "label": "Full name *", "required": true, "filled": true, "valueLen": 14, "options": []},
+   {"idx": 1, "tag": "input", "type": "email", "name": "email", "label": "Email *", "required": true, "filled": true, "valueLen": 24, "options": []}],
+ "requiredUnfilled": [],
+ "fileInputs": [{"name": "resume", "accept": ".pdf", "label": "Upload résumé *", "fileCount": 0, "fileName": "", "visible": true}],
+ "resumeEvidence": {"fileInputWithFile": false, "fileNameInText": "", "selectedResumeCard": false, "hasFileInput": true},
+ "buttons": {"submit": ["Submit"], "review": [], "next": []}, "dangerHits": [], "captcha": false, "iframes": [], "textSample": ""}

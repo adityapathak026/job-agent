@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.api import auth, gmail, portals, profile, runs
+from app.db.session import init_db
+from app.worker import scheduler
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+STATIC = Path(__file__).parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    scheduler.start()
+    yield
+    scheduler.scheduler.shutdown(wait=False)
+
+
+app = FastAPI(title="job-agent", lifespan=lifespan)
+for r in (auth.router, profile.router, portals.router, runs.router, gmail.router):
+    app.include_router(r)
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+if (STATIC / "index.html").exists():
+    app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        f = STATIC / path
+        if path and f.is_file():
+            return FileResponse(f)
+        return FileResponse(STATIC / "index.html")

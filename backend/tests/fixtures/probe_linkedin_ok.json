@@ -1,0 +1,8 @@
+{"url": "https://www.linkedin.com/jobs/view/4012345678/", "inModal": true, "progress": 100,
+ "heading": "Apply to Acme", "fields": [
+   {"idx": 0, "tag": "input", "type": "text", "name": "notice", "label": "What is your notice period in days?", "required": true, "filled": true, "valueLen": 2, "options": []},
+   {"idx": 1, "tag": "textarea", "type": "textarea", "name": "why", "label": "Why this role?", "required": false, "filled": true, "valueLen": 220, "options": []}],
+ "requiredUnfilled": [],
+ "fileInputs": [],
+ "resumeEvidence": {"fileInputWithFile": false, "fileNameInText": "Aditya Pathak.pdf", "selectedResumeCard": true, "hasFileInput": false},
+ "buttons": {"submit": ["Submit application"], "review": [], "next": []}, "dangerHits": [], "captcha": false, "iframes": [], "textSample": ""}
