@@ -56,13 +56,20 @@ async def check(portal: str, user: User = Depends(current_user), db: Session = D
     if portal not in ADAPTERS:
         raise HTTPException(404)
     rs = hub.sessions.get(user.id)
-    if rs:
-        ok = await ADAPTERS[portal].is_logged_in(rs.page)
-    else:
-        if BROWSER_LOCK.locked():
-            raise HTTPException(409, "agent browser busy")
-        async with BrowserSession(user.id) as b:
-            ok = await ADAPTERS[portal].is_logged_in(await b.page(portal))
+    error = ""
+    try:
+        if rs:
+            # Use a fresh tab: the remote tab may be mid-navigation from the user's clicks.
+            ok = await ADAPTERS[portal].is_logged_in(await rs.session.page(f"check-{portal}"))
+        else:
+            if BROWSER_LOCK.locked():
+                raise HTTPException(409, "agent browser busy")
+            async with BrowserSession(user.id) as b:
+                ok = await ADAPTERS[portal].is_logged_in(await b.page(portal))
+    except HTTPException:
+        raise
+    except Exception as e:  # a flaky navigation must not read as "logged out" silently
+        ok, error = False, f"{type(e).__name__}: {str(e)[:120]}"
     row = db.scalar(select(PortalSession).where(PortalSession.user_id == user.id, PortalSession.portal == portal))
     if not row:
         row = PortalSession(user_id=user.id, portal=portal)
@@ -74,7 +81,7 @@ async def check(portal: str, user: User = Depends(current_user), db: Session = D
             if (t.payload or {}).get("portal") == portal:
                 t.resolved, t.resolved_at, t.resolution = True, utcnow(), {"by": "check"}
     db.commit()
-    return {"portal": portal, "logged_in": ok}
+    return {"portal": portal, "logged_in": ok, "error": error}
 
 
 @router.websocket("/remote/ws")

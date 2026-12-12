@@ -13,7 +13,7 @@ from app.core.answers import NEEDS_HUMAN
 from app.portals.base import ApplyContext, ApplyResult
 
 CONFIRM_RE = re.compile(
-    r"application (was )?(sent|submitted|received)|thank you for (applying|your application)|"
+    r"applied to [\"“']|application (was )?(sent|submitted|received)|thank you for (applying|your application)|"
     r"successfully applied|you('ve| have) applied|we('ve| have) received your application|"
     r"your application has been (sent|submitted|received)|applied successfully", re.I)
 CLOSED_RE = re.compile(r"no longer accepting applications|this job is (closed|no longer available)|"

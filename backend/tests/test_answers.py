@@ -27,6 +27,11 @@ def test_direct_lookup_units_and_identity():
     assert answers.direct_lookup("Expected salary?", p) == "20"
     assert answers.direct_lookup("Total years of experience", p) == "4"
     assert answers.direct_lookup("How many years of experience do you have with React?", p) == "4"
+    p.employment.total_experience_years = 5
+    assert answers.direct_lookup("How many years of experience do you have in React.Js?", p) == "4"
+    assert answers.direct_lookup("How many years of experience do you have in TypeScript?", p) is None  # no per-skill fact
+    assert answers.direct_lookup("Total years of experience", p) == "5"
+    assert answers.direct_lookup("How many years of experience do you have in Frontend Development?", p) is None
     assert answers.direct_lookup("First name", p) == "Asha"
     assert answers.direct_lookup("Do you have your own laptop?", p) == "Yes"
     assert answers.direct_lookup("Will you require visa sponsorship?", p) == "No"

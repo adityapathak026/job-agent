@@ -283,7 +283,10 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
         # ---- Apply ------------------------------------------------------------------
         queue = db.scalars(select(Application).where(Application.user_id == user_id, Application.status == "shortlisted")
                            .order_by(Application.score.desc().nullslast(), Application.id)).all()
-        rlog(f"{len(queue)} shortlisted in queue")
+        # Applications the user already approved go first; they must not lose their slot
+        # to a newly discovered posting that happens to score higher.
+        queue.sort(key=lambda a: (0 if (a.answers or {}).get("_approved") else 1, -(a.score or 0), a.id))
+        rlog(f"{len(queue)} shortlisted in queue ({sum(1 for a in queue if (a.answers or {}).get('_approved'))} approved)")
         attempted = 0
         for app in queue:
             if global_paused(db) or db.get(User, user_id).paused:
@@ -358,7 +361,7 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
 def _record(db: Session, user_id: int, app: Application, res: ApplyResult, mode: str, resume_name: str,
             counts: dict, rlog: RunLogger) -> None:
     app.answers = {**(app.answers or {}), **(res.answers or {})}
-    app.evidence = [*(app.evidence or []), *[e for e in res.evidence if e]]
+    app.evidence = list(dict.fromkeys([*(app.evidence or []), *[e for e in res.evidence if e]]))
     app.mode_at_submit = mode
     app.resume_used = resume_name
     o = res.outcome

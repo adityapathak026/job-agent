@@ -1,16 +1,18 @@
-"""LinkedIn. Search anatomy, card selectors and the Easy Apply opener are [Confirmed]
-against the live site on 2026-07-27 (job-hunt skill, references/portals.md). The
-later Easy Apply steps follow LinkedIn's long-standing pattern and are [Suspected]
-until the first supervised run promotes them."""
+"""LinkedIn. Search URL params still work but redirect to the SDUI results page
+(2026-12-12); the extractor reads that layout and falls back to the legacy one. The
+Easy Apply opener was Confirmed 2026-07-27; the later steps are [Suspected] until the
+first supervised run promotes them."""
 
 from __future__ import annotations
 
 import re
+import time
 from urllib.parse import quote
 
 from playwright.async_api import Page
 
 from app.browser import humanize
+from app.config import settings
 from app.core.identity import canon_url
 from app.core.profile_schema import Profile
 from app.portals import common
@@ -18,6 +20,28 @@ from app.portals.base import ApplyContext, ApplyResult, PortalAdapter, PostingDa
 
 EXTRACT_JS = r"""
 () => {
+  // 2026-12: LinkedIn redirects /jobs/search/ to the SDUI "AI-powered" results page. Cards
+  // are div[role=button][componentkey="job-card-component-ref-<jobId>"]; class names are
+  // fully hashed, so fields are read positionally from the card's <p> elements.
+  const sdui = [...document.querySelectorAll('[role=button][componentkey^="job-card-component-ref-"]')];
+  if (sdui.length) {
+    const jobs = sdui.map((card) => {
+      const id = (card.getAttribute('componentkey').match(/(\d+)$/) || [])[1] || '';
+      const ps = [...card.querySelectorAll('p')].map((p) => {
+        const vis = p.querySelector('span[aria-hidden="true"]');
+        return (vis ? vis.innerText : p.innerText).trim();
+      }).filter((t) => t && t !== '·');
+      const txt = (card.innerText || '').replace(/\s+/g, ' ');
+      return {
+        id, title: ps[0] || '', company: ps[1] || '', location: ps[2] || '',
+        easyApply: /Easy Apply/i.test(txt), promoted: /Promoted/i.test(txt),
+        viewed: /\bViewed\b/.test(txt),
+        posted: (txt.match(/(\d+\s+(?:minute|hour|day|week|month)s?\s+ago)/i) || [])[1] || '',
+      };
+    });
+    return { onPage: sdui.length, hydrated: jobs.filter((j) => j.title).length, jobs, visible: document.visibilityState, layout: 'sdui' };
+  }
+  // Legacy layout (Confirmed 2026-07-27), kept as a fallback.
   const cards = [...document.querySelectorAll('li[data-occludable-job-id]')];
   const out = cards.map((li) => {
     const id = li.getAttribute('data-occludable-job-id');
@@ -25,18 +49,11 @@ EXTRACT_JS = r"""
     const c = li.querySelector('.artdeco-entity-lockup__subtitle, .job-card-container__primary-description');
     const l = li.querySelector('.job-card-container__metadata-wrapper, .job-card-container__metadata-item');
     const txt = li.innerText || '';
-    return {
-      id,
-      title: t ? t.innerText.trim().split('\n')[0] : '',
-      company: c ? c.innerText.trim() : '',
-      location: l ? l.innerText.trim().split('\n')[0] : '',
-      easyApply: /Easy Apply/i.test(txt),
-      promoted: /Promoted/i.test(txt),
-      posted: (txt.match(/(\d+\s+(?:minute|hour|day|week|month)s?\s+ago)/i) || [])[1] || '',
-    };
+    return { id, title: t ? t.innerText.trim().split('\n')[0] : '', company: c ? c.innerText.trim() : '',
+             location: l ? l.innerText.trim().split('\n')[0] : '', easyApply: /Easy Apply/i.test(txt),
+             promoted: /Promoted/i.test(txt), posted: (txt.match(/(\d+\s+(?:minute|hour|day|week|month)s?\s+ago)/i) || [])[1] || '' };
   });
-  return { onPage: cards.length, hydrated: out.filter((o) => o.title).length, jobs: out,
-           visible: document.visibilityState };
+  return { onPage: cards.length, hydrated: out.filter((o) => o.title).length, jobs: out, visible: document.visibilityState, layout: 'legacy' };
 }
 """
 
@@ -77,8 +94,8 @@ class LinkedIn(PortalAdapter):
             await humanize.pause(2, 4)
             if "/authwall" in page.url or "/login" in page.url:
                 raise PermissionError("linkedin session expired")
-            # Cards hydrate through IntersectionObserver — scroll each into view.
-            cards = page.locator("li[data-occludable-job-id]")
+            # Cards hydrate lazily (IntersectionObserver / SDUI lazy column) — scroll each into view.
+            cards = page.locator("[role=button][componentkey^='job-card-component-ref-'], li[data-occludable-job-id]")
             n = min(await cards.count(), limit_per_role)
             for i in range(n):
                 try:
@@ -88,6 +105,8 @@ class LinkedIn(PortalAdapter):
                 if i % 5 == 4:
                     await humanize.pause(0.3, 0.8)
             data = await page.evaluate(EXTRACT_JS)
+            if not data.get("jobs"):
+                await page.screenshot(path=str(settings.user_dir(0) / f"linkedin-empty-{int(time.time())}.png"))
             for j in data.get("jobs", [])[:limit_per_role]:
                 if not j.get("id") or j["id"] in seen or not j.get("title"):
                     continue

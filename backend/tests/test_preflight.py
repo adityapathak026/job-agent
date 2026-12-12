@@ -55,3 +55,10 @@ def test_unknown_required_question_is_warned_and_unfilled_blocked():
     blocks, warns = adjudicate(p, Profile(), GateContext())
     assert any(b.startswith("required-unfilled") for b in blocks)
     assert any("favourite colour" in w for w in warns)
+
+
+def test_confirmation_phrases():
+    from app.portals.common import CONFIRM_RE
+    assert CONFIRM_RE.search('Applied to "Senior Frontend Developer"')
+    assert CONFIRM_RE.search("Your application was sent to Acme")
+    assert not CONFIRM_RE.search("Apply now")

@@ -78,14 +78,19 @@ def direct_lookup(question: str, prof: Profile) -> str | None:
         return str(c.current)
     if re.search(r"(expected|desired).*(ctc|salary|compensation|package)", q) and c.expected is not None:
         return str(c.expected)
-    if re.search(r"(total|overall|years? of)\s+(work\s+)?experience", q):
-        return str(int(e.total_experience_years)) if float(e.total_experience_years).is_integer() \
-            else str(e.total_experience_years)
+    # Skill-specific years BEFORE total experience: "years of experience in React" must
+    # answer with the React figure, never the overall one (a real mis-answer on 2026-12-12).
     for skill in prof.skills.core + prof.skills.secondary:
-        if re.search(rf"years?.*\b{re.escape(skill.lower())}\b|\b{re.escape(skill.lower())}\b.*years?", q):
+        sk = re.escape(skill.lower())
+        if re.search(rf"years?.*\b{sk}\b|\b{sk}\b.*years?", q):
             key = f"years_{re.sub(r'[^a-z0-9]+', '', skill.lower())}"
             if key in prof.screening_answers:
                 return prof.screening_answers[key]
+            return None  # a skill we have no per-skill figure for: ask, don't substitute the total
+    if re.search(r"(total|overall|years? of)\s+(work\s+)?experience", q) and \
+            not re.search(r"experience\s+(do you have\s+|have you\s+)?(in|with|on|using)\s+\S", q):
+        return str(int(e.total_experience_years)) if float(e.total_experience_years).is_integer() \
+            else str(e.total_experience_years)
     if re.search(r"\bemail\b", q) and i.email:
         return i.email
     if re.search(r"phone|mobile|contact number", q) and i.phone:

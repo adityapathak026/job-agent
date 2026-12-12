@@ -35,13 +35,13 @@ def list_runs(user: User = Depends(current_user), db: Session = Depends(get_db))
 
 
 @router.post("/runs")
-async def start_run(user: User = Depends(current_user)):
+async def start_run(max_applications: int | None = None, user: User = Depends(current_user)):
     t = _running.get(user.id)
     if t and not t.done():
         raise HTTPException(409, "a run is already in progress")
     if BROWSER_LOCK.locked():
         raise HTTPException(409, "the agent browser is busy (another run or a remote session)")
-    _running[user.id] = asyncio.create_task(run_cycle(user.id, trigger="manual"))
+    _running[user.id] = asyncio.create_task(run_cycle(user.id, trigger="manual", max_applications=max_applications))
     return {"started": True}
 
 
