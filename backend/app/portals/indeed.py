@@ -39,6 +39,7 @@ CHALLENGE_RE = re.compile(r"verify you are human|additional verification require
 class Indeed(PortalAdapter):
     name = "indeed"
     login_url = "https://secure.indeed.com/auth"
+    public_search = True  # search pages render without a session
     home_url = "https://in.indeed.com/"
 
     async def is_logged_in(self, page: Page) -> bool:

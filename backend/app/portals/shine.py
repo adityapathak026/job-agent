@@ -43,6 +43,7 @@ EXTRACT_JS = r"""
 class Shine(PortalAdapter):
     name = "shine"
     login_url = "https://www.shine.com/myshine/login/"
+    public_search = True  # search pages render without a session
     home_url = "https://www.shine.com/myshine/"
 
     async def is_logged_in(self, page: Page) -> bool:

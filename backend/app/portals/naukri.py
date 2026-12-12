@@ -40,6 +40,7 @@ EXTRACT_JS = r"""
 class Naukri(PortalAdapter):
     name = "naukri"
     login_url = "https://www.naukri.com/nlogin/login"
+    public_search = True  # search pages render without a session
     home_url = "https://www.naukri.com/mnjuser/homepage"
 
     async def is_logged_in(self, page: Page) -> bool:

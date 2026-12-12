@@ -202,11 +202,16 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             if not logged_in:
                 ps.status = "expired" if ps.status == "connected" else ps.status
                 _human_task(db, user_id, "login", f"Log in to {name}", {"portal": name, "url": adapter.login_url})
-                rlog(f"{name}: not logged in — skipped (login task created)")
                 db.commit()
-                continue
-            ps.status = "connected"
-            db.commit()
+                # A dry run never submits, so public search pages are enough to exercise
+                # discovery and scoring before the user has logged in anywhere.
+                if not (mode == "dry_run" and getattr(adapter, "public_search", False)):
+                    rlog(f"{name}: not logged in — skipped (login task created)")
+                    continue
+                rlog(f"{name}: not logged in — dry_run continues on the public search page")
+            else:
+                ps.status = "connected"
+                db.commit()
             try:
                 rows = await adapter.search(page, prof)
             except PermissionError as e:
@@ -279,13 +284,16 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
         queue = db.scalars(select(Application).where(Application.user_id == user_id, Application.status == "shortlisted")
                            .order_by(Application.score.desc().nullslast(), Application.id)).all()
         rlog(f"{len(queue)} shortlisted in queue")
+        attempted = 0
         for app in queue:
             if global_paused(db) or db.get(User, user_id).paused:
                 raise _Abort("paused mid-run")
             applied_today = _applied_today(db, user_id)
-            if applied_today >= cap:
-                rlog(f"daily cap reached ({applied_today}/{cap}); leaving the rest shortlisted")
+            if applied_today >= cap or attempted >= cap:
+                rlog(f"cap reached (applied today {applied_today}, attempted this run {attempted}, cap {cap}); "
+                     "leaving the rest shortlisted")
                 break
+            attempted += 1
             posting = app.posting
             adapter = ADAPTERS.get(posting.source)
             gate = GateContext(mode=mode, applied_today=applied_today, daily_cap=cap,
