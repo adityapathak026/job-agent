@@ -1,11 +1,12 @@
-"""Gmail read-only OAuth. Tokens are encrypted at rest with a server key; the agent
-never sends mail."""
+"""Gmail OAuth. Read-only by default; the user may also grant gmail.send so application
+e-mails go out from their own Gmail. Tokens are encrypted at rest with a server key."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
+import os
 
 from cryptography.fernet import Fernet
 from google.oauth2.credentials import Credentials
@@ -13,7 +14,11 @@ from google_auth_oauthlib.flow import Flow
 
 from app.config import settings
 
-SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+SCOPES = [READ_SCOPE]
+# Google may return the scopes in a different order or add openid ones; that is not an error.
+os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
 
 def _fernet() -> Fernet:
@@ -36,30 +41,42 @@ def configured() -> bool:
     return bool(settings.google_client_id and settings.google_client_secret)
 
 
-def _flow(state: str | None = None) -> Flow:
+def _flow(state: str | None = None, scopes: list[str] | None = None) -> Flow:
     cfg = {"web": {"client_id": settings.google_client_id, "client_secret": settings.google_client_secret,
                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
                    "token_uri": "https://oauth2.googleapis.com/token",
                    "redirect_uris": [f"{settings.base_url}/api/gmail/callback"]}}
-    flow = Flow.from_client_config(cfg, scopes=SCOPES, state=state)
+    flow = Flow.from_client_config(cfg, scopes=scopes or SCOPES, state=state)
     flow.redirect_uri = f"{settings.base_url}/api/gmail/callback"
     return flow
 
 
-def auth_url(state: str) -> str:
-    url, _ = _flow(state).authorization_url(access_type="offline", include_granted_scopes="true", prompt="consent")
+def scopes_for(send: bool) -> list[str]:
+    return [READ_SCOPE, SEND_SCOPE] if send else [READ_SCOPE]
+
+
+def auth_url(state: str, scopes: list[str] | None = None) -> str:
+    url, _ = _flow(state, scopes).authorization_url(access_type="offline", include_granted_scopes="true", prompt="consent")
     return url
 
 
-def exchange(code: str, state: str) -> Credentials:
-    flow = _flow(state)
+def exchange(code: str, state: str, scopes: list[str] | None = None) -> Credentials:
+    flow = _flow(state, scopes)
     flow.fetch_token(code=code)
     return flow.credentials
 
 
 def creds_from_token(encrypted: str) -> Credentials:
     data = json.loads(decrypt(encrypted))
-    return Credentials.from_authorized_user_info(data, SCOPES)
+    # Use the scopes the user actually granted, not whatever this build asks for by default.
+    return Credentials.from_authorized_user_info(data, data.get("scopes") or SCOPES)
+
+
+def can_send(encrypted: str) -> bool:
+    try:
+        return SEND_SCOPE in (json.loads(decrypt(encrypted)).get("scopes") or [])
+    except Exception:
+        return False
 
 
 def creds_to_encrypted(creds: Credentials) -> str:

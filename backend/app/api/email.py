@@ -19,11 +19,13 @@ router = APIRouter(prefix="/api/email", tags=["email"])
 
 @router.get("/account")
 def account(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """How application e-mails will go out: Gmail OAuth (preferred when granted) or SMTP."""
+    active = outbound.resolve_sender(db, user.id, user.name)
     cfg = outbound.load_config(db, user.id)
-    if not cfg:
-        return {"configured": False}
-    return {"configured": True, "host": cfg.host, "port": cfg.port, "username": cfg.username,
-            "from_name": cfg.from_name, "from_addr": cfg.sender}
+    return {"configured": active is not None,
+            "via": "gmail" if isinstance(active, outbound.GmailSender) else ("smtp" if active else ""),
+            "from_addr": active.sender if active else "",
+            "smtp": {"host": cfg.host, "port": cfg.port, "username": cfg.username, "from_name": cfg.from_name} if cfg else None}
 
 
 class AccountIn(BaseModel):

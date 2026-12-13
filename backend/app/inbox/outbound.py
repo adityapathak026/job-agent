@@ -1,17 +1,18 @@
 """Application e-mails to recruiter addresses found in a posting.
 
-The user's own mailbox sends them (SMTP with an app password; credentials encrypted at
-rest like the Gmail token). Nothing is sent in dry_run; approve_each queues a review task
+The user's own mailbox sends them: Gmail through the API when the OAuth grant includes
+gmail.send, otherwise SMTP with an app password (both encrypted at rest). Nothing is sent in dry_run; approve_each queues a review task
 holding the full draft; full_auto sends. The same address is never mailed twice for the
 same role. Portal and no-reply senders are filtered upstream by core.contacts."""
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import mimetypes
 import smtplib
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from pathlib import Path
@@ -65,6 +66,35 @@ def delete_config(db: Session, user_id: int) -> None:
     tok = db.scalar(select(OAuthToken).where(OAuthToken.user_id == user_id, OAuthToken.provider == PROVIDER))
     if tok:
         db.delete(tok)
+
+
+@dataclass
+class GmailSender:
+    """Sends through the Gmail API with the user's OAuth grant (needs gmail.send)."""
+    tok: OAuthToken
+    from_addr: str
+    from_name: str = ""
+    _creds: object = field(default=None, repr=False)
+
+    @property
+    def sender(self) -> str:
+        return self.from_addr
+
+    def creds(self):
+        if self._creds is None:
+            self._creds = gmail_oauth.creds_from_token(self.tok.encrypted)
+        return self._creds
+
+
+Sender = SmtpConfig | GmailSender
+
+
+def resolve_sender(db: Session, user_id: int, from_name: str = "") -> Sender | None:
+    """Gmail OAuth with the send scope wins; an SMTP account is the fallback."""
+    g = db.scalar(select(OAuthToken).where(OAuthToken.user_id == user_id, OAuthToken.provider == "gmail"))
+    if g and g.account_email and gmail_oauth.can_send(g.encrypted):
+        return GmailSender(tok=g, from_addr=g.account_email, from_name=from_name)
+    return load_config(db, user_id)
 
 
 def _smtp(cfg: SmtpConfig) -> smtplib.SMTP:
@@ -140,10 +170,9 @@ async def draft(prof: Profile, facts: list[tuple[str, str]], company: str, title
     return subject, body, "template"
 
 
-def send(cfg: SmtpConfig, to_addr: str, subject: str, body: str, resume_path: str | None) -> str:
-    """Blocking. Returns the Message-ID. Raises on any SMTP failure."""
+def build_message(sender: Sender, to_addr: str, subject: str, body: str, resume_path: str | None) -> EmailMessage:
     msg = EmailMessage()
-    msg["From"] = formataddr((cfg.from_name or cfg.sender, cfg.sender))
+    msg["From"] = formataddr((sender.from_name or sender.sender, sender.sender))
     msg["To"] = to_addr
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid()
@@ -153,15 +182,32 @@ def send(cfg: SmtpConfig, to_addr: str, subject: str, body: str, resume_path: st
         maintype, subtype = (ctype or "application/octet-stream").split("/", 1)
         msg.add_attachment(Path(resume_path).read_bytes(), maintype=maintype, subtype=subtype,
                            filename=Path(resume_path).name)
-    with _smtp(cfg) as s:
+    return msg
+
+
+def send(sender: Sender, to_addr: str, subject: str, body: str, resume_path: str | None) -> str:
+    """Blocking. Returns the Message-ID. Raises on any transport failure."""
+    msg = build_message(sender, to_addr, subject, body, resume_path)
+    if isinstance(sender, GmailSender):
+        from googleapiclient.discovery import build
+
+        creds = sender.creds()
+        before = creds.token
+        svc = build("gmail", "v1", credentials=creds, cache_discovery=False)
+        raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+        res = svc.users().messages().send(userId="me", body={"raw": raw}).execute()
+        if creds.token != before:  # refreshed during the call: keep the new token
+            sender.tok.encrypted = gmail_oauth.creds_to_encrypted(creds)
+        return res.get("id") or msg["Message-ID"]
+    with _smtp(sender) as s:
         s.send_message(msg)
     return msg["Message-ID"]
 
 
-def deliver(rec: OutboundEmail, cfg: SmtpConfig, resume_path: str | None) -> bool:
+def deliver(rec: OutboundEmail, sender: Sender, resume_path: str | None) -> bool:
     """Blocking send that records the result on the row. Never raises."""
     try:
-        rec.message_id = send(cfg, rec.to_addr, rec.subject, rec.body, resume_path)
+        rec.message_id = send(sender, rec.to_addr, rec.subject, rec.body, resume_path)
         rec.status, rec.sent_at, rec.error = "sent", utcnow(), ""
         return True
     except Exception as e:

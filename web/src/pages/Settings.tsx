@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, CardContent, Checkbox, FormControlLabel, Grid, LinearProgress, MenuItem, Select, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Button, Card, CardContent, Checkbox, Chip, FormControlLabel, Grid, LinearProgress, MenuItem, Select, Stack, TextField, Typography } from "@mui/material";
 import { api, del, post, put } from "../api";
 
 export default function Settings() {
@@ -11,6 +11,7 @@ export default function Settings() {
   const [me, setMe] = useState<any>(null);
   const [flags, setFlags] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [allowSend, setAllowSend] = useState(true);
   const [msg, setMsg] = useState(location.search.includes("gmail=connected") ? "Gmail connected." : "");
   const load = async () => {
     setP((await api("/api/profile")).profile); setGmail(await api("/api/gmail/status")); setMail(await api("/api/email/account"));
@@ -63,14 +64,15 @@ export default function Settings() {
       </CardContent></Card>
 
       <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>E-mail account (sending applications)</Typography>
+        <Typography variant="h6" gutterBottom>Sending applications by e-mail</Typography>
         <Typography variant="body2" color="text.secondary" gutterBottom>
           When a posting lists a recruiter's address, the agent can e-mail your application with the résumé attached, from <b>your own mailbox</b>.
-          The password is encrypted on this server and only used to send. For Gmail, create an App Password at myaccount.google.com/apppasswords and use smtp.gmail.com, port 587.
+          Easiest: connect Gmail below with sending allowed. Otherwise add any mailbox by SMTP (for Gmail without OAuth: an App Password from myaccount.google.com/apppasswords, smtp.gmail.com, port 587). SMTP passwords are encrypted on this server and only used to send.
         </Typography>
-        {mail?.configured ? (
+        {mail?.via === "gmail" && <Alert severity="success" sx={{ mb: 1 }}>Sending as <b>{mail.from_addr}</b> through Gmail (OAuth). {mail.smtp && "The SMTP account below is kept as a fallback."}</Alert>}
+        {mail?.smtp ? (
           <Stack direction="row" spacing={1} alignItems="center">
-            <Typography variant="body2">Sending as <b>{mail.from_addr}</b> via {mail.host}:{mail.port}</Typography>
+            <Typography variant="body2">SMTP account <b>{mail.smtp.username}</b> via {mail.smtp.host}:{mail.smtp.port}{mail.via === "smtp" && " — active"}</Typography>
             <Button size="small" color="warning" onClick={() => del("/api/email/account").then(load)}>Remove</Button>
           </Stack>
         ) : (
@@ -86,17 +88,20 @@ export default function Settings() {
       </CardContent></Card>
 
       <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Gmail (outcome tracking)</Typography>
-        <Typography variant="body2" color="text.secondary" gutterBottom>Read-only. The agent classifies recruiter mail (rejection, interview, offer…) and moves your applications forward. Sending is handled separately by the e-mail account above.</Typography>
+        <Typography variant="h6" gutterBottom>Gmail</Typography>
+        <Typography variant="body2" color="text.secondary" gutterBottom>Reads recruiter mail (rejection, interview, offer…) to move your applications forward. With sending allowed, application e-mails also go out from this Gmail. The agent never reads or sends anything else.</Typography>
         {!gmail?.configured && <Alert severity="info">The server has no Google OAuth client configured (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET). Outcomes will come only from portal "applied jobs" pages.</Alert>}
         <Stack direction="row" spacing={1} alignItems="center">
           {gmail?.connected ? (<>
             <Typography variant="body2">Connected: <b>{gmail.account}</b>{gmail.last_sync && ` · last sync ${new Date(gmail.last_sync).toLocaleString()}`}</Typography>
             <Button size="small" onClick={async () => { const r = await post("/api/gmail/triage"); setMsg(`Triage: ${JSON.stringify(r)}`); load(); }}>Triage now</Button>
+            {gmail.can_send ? <Chip size="small" color="success" label="can send" />
+              : <Button size="small" onClick={async () => { const r = await post("/api/gmail/connect?send=true"); location.href = r.url; }}>Allow sending</Button>}
             <Button size="small" color="warning" onClick={() => post("/api/gmail/disconnect").then(load)}>Disconnect</Button>
-          </>) : (
-            <Button variant="contained" disabled={!gmail?.configured} onClick={async () => { const r = await post("/api/gmail/connect"); location.href = r.url; }}>Connect Gmail</Button>
-          )}
+          </>) : (<>
+            <Button variant="contained" disabled={!gmail?.configured} onClick={async () => { const r = await post(`/api/gmail/connect?send=${allowSend}`); location.href = r.url; }}>Connect Gmail</Button>
+            <FormControlLabel control={<Checkbox checked={allowSend} onChange={(e) => setAllowSend(e.target.checked)} />} label="also allow sending application e-mails from this Gmail" />
+          </>)}
         </Stack>
       </CardContent></Card>
 

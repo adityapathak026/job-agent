@@ -164,7 +164,7 @@ def _approve(db: Session, user: User, t: HumanTask, app: Application) -> dict:
         app.move("shortlisted", "approved by user; will submit next run")
         return {"approve": True}
     rec = db.get(OutboundEmail, email.get("outbound_id") or 0)
-    cfg = outbound.load_config(db, user.id)
+    cfg = outbound.resolve_sender(db, user.id, user.name)
     if not rec:
         return {"approve": True, "error": "draft no longer exists"}
     if cfg:

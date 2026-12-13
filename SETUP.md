@@ -116,10 +116,10 @@ Sessions persist across restarts until the portal expires them. When one expires
 
 ## 8. (Optional) Connect Gmail for outcome tracking
 
-Without Gmail the agent still tracks outcomes from each portal's "applied jobs" page. Gmail adds rejections, screening calls and interview invites that arrive by email. Access is **read-only**. The agent never sends mail.
+Without Gmail the agent still tracks outcomes from each portal's "applied jobs" page. Gmail adds rejections, screening calls and interview invites that arrive by email. Reading is **read-only**. If you tick **also allow sending** when connecting, recruiter application e-mails (step 9c) go out from this Gmail too; the agent never sends anything else.
 
 1. Go to https://console.cloud.google.com → create a project → **APIs & Services → Enable APIs** → enable **Gmail API**.
-2. **OAuth consent screen** → External → add your own Gmail address as a test user.
+2. **OAuth consent screen** → External → add your own Gmail address as a test user. Under **Scopes**, add `gmail.readonly` and, if you want sending, `gmail.send`.
 3. **Credentials → Create credentials → OAuth client ID** → type **Web application**.
    Authorised redirect URI: `http://localhost:8000/api/gmail/callback` (replace the host if you run it elsewhere; it must match `BASE_URL` in `.env`).
 4. Copy the client ID and secret into `.env`, restart the agent, then click **Connect Gmail** on the **Settings** page.
@@ -154,7 +154,7 @@ The agent reads job links from that results page for each of your target roles a
 
 Some postings say "send your CV to name@company.com". The agent can do that for you, from your own mailbox, with your résumé attached.
 
-1. **Settings → E-mail account.** For Gmail: turn on 2-step verification, create an App Password at myaccount.google.com/apppasswords, then enter `smtp.gmail.com`, port `587`, your Gmail address and that App Password. Other providers: use their SMTP host and port. The agent logs in once to verify before saving; the password is stored encrypted.
+1. **Pick a mailbox.** Easiest: connect Gmail in **Settings → Gmail** with **also allow sending** ticked (or click **Allow sending** if Gmail is already connected read-only). No password is ever stored; Google's consent screen grants only read and send. Alternative for any provider: **Settings → Sending applications by e-mail**, enter the SMTP host, port, address and an App Password (Gmail: `smtp.gmail.com`, `587`, App Password from myaccount.google.com/apppasswords). The agent logs in once to verify before saving; the password is stored encrypted. When both exist, Gmail OAuth is used and SMTP is the fallback.
 2. **Settings → Autonomy → E-mail recruiters.** Choose when to send:
    - *only when no form could be submitted* (default) — the e-mail is a fallback.
    - *whenever a posting lists an address* — in addition to the form.

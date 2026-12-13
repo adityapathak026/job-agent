@@ -405,7 +405,7 @@ async def _maybe_email(db: Session, user_id: int, app: Application, portal_outco
         if posting.contact_emails and policy != "off":
             rlog(f"#{app.id} email: {why}")
         return
-    cfg = outbound.load_config(db, user_id)
+    cfg = outbound.resolve_sender(db, user_id, prof.identity.full_name)
     if not cfg:
         _human_task(db, user_id, "setup", "Add your e-mail account in Settings so the agent can e-mail recruiters it finds in postings",
                     {"page": "/settings"})
@@ -437,6 +437,7 @@ async def _maybe_email(db: Session, user_id: int, app: Application, portal_outco
             app.move(app.status, f"e-mail to {to} failed: {rec.error}")
     app.submission = {**(app.submission or {}),
                       "email": {"to": to, "subject": subject, "drafted_by": by, "outbound_id": rec.id, "status": rec.status,
+                                "via": "gmail" if isinstance(cfg, outbound.GmailSender) else "smtp",
                                 "at": utcnow().isoformat(timespec="seconds")}}
     rlog(f"#{app.id} email -> {to}: {rec.status} (drafted by {by})")
 

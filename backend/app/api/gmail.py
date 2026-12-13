@@ -14,31 +14,35 @@ from app.inbox import gmail_oauth
 from app.pipeline.track import triage_inbox
 
 router = APIRouter(prefix="/api/gmail", tags=["gmail"])
-_states: dict[str, int] = {}
+_states: dict[str, tuple[int, list[str]]] = {}
 
 
 @router.get("/status")
 def status(user: User = Depends(current_user), db: Session = Depends(get_db)):
     tok = db.scalar(select(OAuthToken).where(OAuthToken.user_id == user.id, OAuthToken.provider == "gmail"))
     return {"configured": gmail_oauth.configured(), "connected": bool(tok),
-            "account": tok.account_email if tok else "", "last_sync": tok.last_sync if tok else None}
+            "account": tok.account_email if tok else "", "last_sync": tok.last_sync if tok else None,
+            "can_send": bool(tok) and gmail_oauth.can_send(tok.encrypted)}
 
 
 @router.post("/connect")
-def connect(user: User = Depends(current_user)):
+def connect(send: bool = False, user: User = Depends(current_user)):
+    """`send=true` also asks for gmail.send so applications can be e-mailed from this Gmail."""
     if not gmail_oauth.configured():
         raise HTTPException(400, "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not configured on the server")
     state = secrets.token_urlsafe(24)
-    _states[state] = user.id
-    return {"url": gmail_oauth.auth_url(state)}
+    scopes = gmail_oauth.scopes_for(send)
+    _states[state] = (user.id, scopes)
+    return {"url": gmail_oauth.auth_url(state, scopes)}
 
 
 @router.get("/callback")
 def callback(code: str, state: str):
-    uid = _states.pop(state, None)
-    if uid is None:
+    entry = _states.pop(state, None)
+    if entry is None:
         raise HTTPException(400, "unknown state")
-    creds = gmail_oauth.exchange(code, state)
+    uid, scopes = entry
+    creds = gmail_oauth.exchange(code, state, scopes)
     email = ""
     try:
         from googleapiclient.discovery import build
