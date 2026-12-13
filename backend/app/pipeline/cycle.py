@@ -318,13 +318,27 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             if p.description or not (p.raw or {}).get("from_alert") or fetched >= 15:
                 continue
             adapter = adapters.get(p.source)
-            if not adapter or (p.source not in logged_in_portals and not getattr(adapter, "public_search", False)):
+            if adapter and p.source not in logged_in_portals and not getattr(adapter, "public_search", False):
                 continue
             try:
-                page = await browser.page(p.source)
-                p.description = await adapter.fetch_description(page, PostingData(source=p.source, url=p.url, external_id=p.external_id))
+                if adapter:
+                    page = await browser.page(p.source)
+                    p.description = await adapter.fetch_description(page, PostingData(source=p.source, url=p.url, external_id=p.external_id))
+                    hdr = await adapter.fetch_header(page)
+                else:
+                    # A board we have no adapter for (from a job-alert mail): read the page as text.
+                    page = await browser.page("alerts")
+                    await page.goto(p.url, wait_until="domcontentloaded")
+                    await humanize.pause(1.5, 3)
+                    body = await common_page_text(page)
+                    walled = await page.locator("input[type=password]:visible").count()
+                    p.description = "" if walled else body[:12000]
+                    hdr = {}
+                    if walled:
+                        rlog(f"#{app.id} {p.source}: login wall on the job page; kept title only")
                 t, c = alerts.title_company_from_page_title(p.source, await page.title())
-                p.title, p.company = p.title or t, p.company or c
+                p.title = hdr.get("title") or p.title or t
+                p.company = hdr.get("company") or p.company or c
                 p.role_key = role_key(p.company, p.title)
                 p.contact_emails = extract_emails(p.description)
                 fetched += 1
@@ -371,7 +385,6 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                 rlog(f"cap reached (applied today {applied_today}, attempted this run {attempted}, cap {cap}); "
                      "leaving the rest shortlisted")
                 break
-            attempted += 1
             posting = app.posting
             adapter = adapters.get(posting.source)
             gate = GateContext(mode=mode, applied_today=applied_today, daily_cap=cap,
@@ -397,11 +410,22 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             try:
                 if adapter:
                     page = await browser.page(posting.source)
-                    if not posting.description:
+                    if not posting.description or (posting.raw or {}).get("from_alert"):
                         try:
-                            posting.description = await adapter.fetch_description(page, PostingData(
-                                source=posting.source, url=posting.url, external_id=posting.external_id))
-                            posting.contact_emails = extract_emails(posting.description)
+                            if not posting.description:
+                                posting.description = await adapter.fetch_description(page, PostingData(
+                                    source=posting.source, url=posting.url, external_id=posting.external_id))
+                                posting.contact_emails = extract_emails(posting.description)
+                            else:
+                                await page.goto(posting.url, wait_until="domcontentloaded")
+                                await humanize.pause(1, 2)
+                            hdr = await adapter.fetch_header(page)
+                            if hdr.get("company") and hdr["company"] != posting.company:
+                                rlog(f"#{app.id} company corrected from page: {posting.company!r} -> {hdr['company']!r}")
+                                posting.company = hdr["company"]
+                                posting.role_key = role_key(posting.company, hdr.get("title") or posting.title)
+                            if hdr.get("title"):
+                                posting.title = hdr["title"]
                             db.commit()
                         except Exception as e:
                             rlog(f"#{app.id} description fetch failed: {e}")
@@ -424,6 +448,8 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                     ps_row.health, why = portal_health.record(ps_row.health, "captcha")
                     if why:
                         _pause_portal(db, user_id, ps_row, why, rlog)
+            if res.outcome != "skipped" or res.reason.startswith("approve_each"):
+                attempted += 1  # an 'already applied' or duplicate skip must not eat a slot
             _record(db, user_id, app, res, mode, chosen_name, counts, rlog)
             db.commit()
             try:

@@ -18,14 +18,26 @@ from app.portals.base import PostingData
 NAVISH = re.compile(r"^(view|see|apply|apply now|easy apply|unsubscribe|manage|settings|help|more|view all|see all( jobs)?|"
                     r"view job|show more|open|here|click here|\d+( new)? jobs?)$", re.I)
 REDIRECT_KEYS = ("url", "u", "redirect", "target", "dest", "destination", "link", "r")
+# Boards without a dedicated adapter: their postings still enter the funnel and are applied to
+# through the generic form filler (or handed over as a manual task when a login wall appears).
+OTHER_BOARDS = {"hirist.com": "hirist", "instahyre.com": "instahyre", "foundit.in": "foundit", "cutshort.io": "cutshort",
+                "iimjobs.com": "iimjobs", "glassdoor.co.in": "glassdoor", "glassdoor.com": "glassdoor", "internshala.com": "internshala"}
+_EMBEDDED = re.compile(r"(https?(?::|%3A)(?:/|%2F){2}.+)", re.I)
 
 
 def unwrap(href: str) -> str:
-    """Follow one level of tracking redirect when the real link sits in a query parameter."""
+    """Follow one level of tracking redirect: the real link may sit in a query parameter or,
+    URL-encoded, inside the path (postoffice.hirist.com/CL0/https%3A%2F%2F...)."""
     try:
-        q = parse_qs(urlsplit(href).query)
+        parts = urlsplit(href)
+        q = parse_qs(parts.query)
     except ValueError:
         return href
+    m = _EMBEDDED.search(parts.path[1:] if parts.path.startswith("/") else parts.path)
+    if m and not parts.path.lower().startswith(("/http", "http")):
+        inner = unquote(m.group(1))
+        if inner.lower().startswith("http"):
+            return inner
     for k in REDIRECT_KEYS:
         for v in q.get(k, []):
             v = unquote(v)
@@ -52,13 +64,24 @@ def extract_jobs(links: list[tuple[str, str]], sender: str = "", subject: str = 
         url = unwrap(href)
         key = canon_url(url)
         source = key.split(":")[0] if ":" in key else ""
-        if source not in ("linkedin", "naukri", "shine", "indeed", "wellfound") or key in seen:
+        if source not in ("linkedin", "naukri", "shine", "indeed", "wellfound"):
+            host = urlsplit(url).netloc.lower().removeprefix("www.")
+            source = next((v for k, v in OTHER_BOARDS.items() if host == k or host.endswith("." + k)), "")
+            if not source:
+                continue
+            path = urlsplit(url).path.rstrip("/")
+            ident = re.search(r"(\d{4,})(?:[^\d]*)$", path)
+            if not ident or re.search(r"/(jobfeed|search|jobs?)/?$", path):
+                continue  # listing pages, not postings
+            key = f"{source}:{ident.group(1)}"
+        if key in seen:
             continue
         seen.add(key)
         title = re.sub(r"\s+", " ", text or "").strip()
         if len(title) < 6 or len(title) > 140 or NAVISH.match(title):
             title = ""
-        out.append(PostingData(source=source, url=_clean(url, key), external_id=key.split(":", 1)[1], title=title,
+        clean = _clean(url, key) if source in ("linkedin", "indeed") else f"{urlsplit(url).scheme}://{urlsplit(url).netloc}{urlsplit(url).path}"
+        out.append(PostingData(source=source, url=clean, external_id=key.split(":", 1)[1], title=title, apply_url=clean,
                                easy_apply=source == "linkedin",
                                raw={"from_alert": sender[:120], "alert_subject": subject[:200]}))
     return out

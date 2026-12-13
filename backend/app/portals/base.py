@@ -84,6 +84,10 @@ class PortalAdapter:
     async def fetch_description(self, page: Page, posting: PostingData) -> str:
         return posting.description
 
+    async def fetch_header(self, page: Page) -> dict:
+        """Optional: {title, company} read from the open job page (after fetch_description)."""
+        return {}
+
     async def apply(self, page: Page, posting: PostingData, ctx: ApplyContext) -> ApplyResult:
         raise NotImplementedError
 

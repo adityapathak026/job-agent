@@ -136,6 +136,23 @@ class LinkedIn(PortalAdapter):
                     continue
         return ""
 
+    async def fetch_header(self, page: Page) -> dict:
+        out: dict = {}
+        for key, sels in (("title", ("h1", ".job-details-jobs-unified-top-card__job-title", ".top-card-layout__title")),
+                          ("company", (".job-details-jobs-unified-top-card__company-name a", ".job-details-jobs-unified-top-card__company-name",
+                                       "a.topcard__org-name-link", ".jobs-unified-top-card__company-name"))):
+            for sel in sels:
+                loc = page.locator(sel).first
+                if await loc.count():
+                    try:
+                        txt = (await loc.inner_text(timeout=3000)).strip()
+                        if txt:
+                            out[key] = re.sub(r"\s+", " ", txt)[:200]
+                            break
+                    except Exception:
+                        continue
+        return out
+
     async def apply(self, page: Page, posting: PostingData, ctx: ApplyContext) -> ApplyResult:
         answers: dict = {}
         if canon_url(page.url) != canon_url(posting.url):

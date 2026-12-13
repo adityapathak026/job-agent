@@ -30,3 +30,16 @@ def test_page_title_parsing():
     assert f("linkedin", "Acme Corp hiring Senior Frontend Engineer in Mumbai, Maharashtra, India | LinkedIn") == ("Senior Frontend Engineer", "Acme Corp")
     assert f("naukri", "React Developer - Beta Labs - Pune | Naukri.com") == ("React Developer", "Beta Labs")
     assert f("shine", "UI Developer") == ("UI Developer", "")
+
+
+def test_path_encoded_redirects_and_other_boards_are_mined():
+    from app.inbox.alerts import extract_jobs, unwrap
+    tracked = "https://postoffice.hirist.com/CL0/https:%2F%2Fwww.hirist.com%2Fj%2Fappsforbharat-frontend-engineer-reactnext-js-1688329%3Fref=ep_ev_ml%26utm_source=em/1/0100019b"
+    assert unwrap(tracked).startswith("https://www.hirist.com/j/appsforbharat-frontend-engineer-reactnext-js-1688329")
+    jobs = extract_jobs([(tracked, "Frontend Engineer Firstprinciple AppsforBharat"),
+                         ("https://postoffice.hirist.com/CL0/https:%2F%2Fwww.hirist.com%2Fjobfeed%2F%3Fref=x/1/0", "See All Matching Jobs →"),
+                         ("https://www.instahyre.com/job-123456/frontend-engineer-at-acme/", "Frontend Engineer at Acme")],
+                        "hirist <info@hirist.com>", "10+ Jobs Matching Your Profile")
+    assert [j.source for j in jobs] == ["hirist", "instahyre"]
+    assert jobs[0].external_id == "1688329" and jobs[0].url == "https://www.hirist.com/j/appsforbharat-frontend-engineer-reactnext-js-1688329"
+    assert jobs[1].external_id == "123456"

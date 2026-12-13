@@ -90,6 +90,22 @@ class Naukri(PortalAdapter):
                     pass
         return posting.description
 
+    async def fetch_header(self, page: Page) -> dict:
+        out: dict = {}
+        for key, sels in (("title", ("h1", "[class*=jd-header-title]")),
+                          ("company", ("[class*=jd-header-comp-name] a", "[class*=jd-header-comp-name]", "a[class*=comp-name]"))):
+            for sel in sels:
+                loc = page.locator(sel).first
+                if await loc.count():
+                    try:
+                        txt = (await loc.inner_text(timeout=3000)).strip()
+                        if txt:
+                            out[key] = re.sub(r"\s+", " ", txt)[:200]
+                            break
+                    except Exception:
+                        continue
+        return out
+
     async def apply(self, page: Page, posting: PostingData, ctx: ApplyContext) -> ApplyResult:
         answers: dict = {}
         if page.url.split("?")[0] != posting.url.split("?")[0]:

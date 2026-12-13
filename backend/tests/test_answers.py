@@ -58,3 +58,13 @@ async def test_answer_question_without_llm_returns_needs_human(monkeypatch):
     monkeypatch.setattr(answers.router, "complete", boom)
     assert await answers.answer_question("Favourite colour?", prof(), []) == answers.NEEDS_HUMAN
     assert await answers.answer_question("Notice period?", prof(), [], ["0-30 days", "90+ days"]) == "90+ days"
+
+
+def test_direct_lookup_covers_the_name_fields_a_career_page_asks():
+    from app.core.answers import direct_lookup
+    from app.core.profile_schema import Profile
+    prof = Profile.model_validate({"identity": {"full_name": "Aditya R Pathak", "email": "a@b.c", "phone": "9000000000"}})
+    assert direct_lookup("First Name", prof) == "Aditya"
+    assert direct_lookup("Last Name *", prof) == "Pathak"
+    assert direct_lookup("Email Address", prof) == "a@b.c"
+    assert direct_lookup("Phone", prof) == "9000000000"

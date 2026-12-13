@@ -12,7 +12,7 @@ import re
 from playwright.async_api import Page
 
 from app.browser import humanize
-from app.core.answers import NEEDS_HUMAN, map_form_fields
+from app.core.answers import NEEDS_HUMAN, direct_lookup, map_form_fields, match_fact
 from app.portals import common
 from app.portals.ats.detect import detect
 from app.portals.base import ApplyContext, ApplyResult
@@ -95,7 +95,17 @@ async def apply_generic(page: Page, url: str, ctx: ApplyContext, facts: list[tup
                 shot = await page.screenshot(type="png")
             except Exception:
                 shot = None
-        mapping = await map_form_fields(p["fields"], ctx.profile, facts, screenshot=shot)
+        # Cheap, exact answers first (name, e-mail, phone, notice, learned facts); the model only
+        # maps what is left. A career page asking "First Name" must never become a human task.
+        known: dict[int, str] = {}
+        for f in p["fields"]:
+            if f.get("filled") or not f.get("label"):
+                continue
+            v = match_fact(f["label"], facts) or direct_lookup(f["label"], ctx.profile)
+            if v is not None and (not f.get("options") or v in f["options"]):
+                known[f["idx"]] = v
+        rest = [f for f in p["fields"] if f["idx"] not in known]
+        mapping = {**(await map_form_fields(rest, ctx.profile, facts, screenshot=shot) if rest else {}), **known}
         by_idx = {f["idx"]: f for f in p["fields"]}
         for idx, value in mapping.items():
             f = by_idx.get(idx)
