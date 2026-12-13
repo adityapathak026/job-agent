@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import signal
+import subprocess
 from pathlib import Path
 
 from playwright.async_api import BrowserContext, Page, Playwright, async_playwright
@@ -24,6 +27,44 @@ VIEWPORT = {"width": 1280, "height": 860}
 # The full Chromium build (channel="chromium") with a UA that drops "Headless" passes.
 UA_TEMPLATE = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
                "Chrome/{major}.0.0.0 Safari/537.36")
+
+
+def profile_pids(profile_dir: Path) -> list[int]:
+    """Chromium processes that were launched with this profile directory."""
+    try:
+        out = subprocess.run(["pgrep", "-f", f"--user-data-dir={profile_dir}"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [int(x) for x in out.split() if x.strip().isdigit() and int(x) != os.getpid()]
+
+
+def reclaim_profile(profile_dir: Path) -> int:
+    """Only this app ever opens the profile, so anything still holding it is a leak from a
+    previous session (a close that failed, a crashed run). Kill it and clear the lock
+    files so the next launch does not fail with 'ProcessSingleton'."""
+    pids = profile_pids(profile_dir)
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in pids:
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+            except OSError as e:
+                log.warning("reclaim: could not signal %s: %s", pid, e)
+        if pids:
+            import time
+            time.sleep(1.0)
+            pids = profile_pids(profile_dir)
+        if not pids:
+            break
+    for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+        try:
+            (profile_dir / name).unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            log.warning("reclaim: could not remove %s: %s", name, e)
+    return len(pids)
 
 
 def _ua_cache() -> Path:
@@ -59,7 +100,15 @@ class BrowserSession:
                           ignore_default_args=["--enable-automation"])
             if settings.browser_channel:
                 kwargs["channel"] = settings.browser_channel
-            self.context = await self._pw.chromium.launch_persistent_context(**kwargs)
+            try:
+                self.context = await self._pw.chromium.launch_persistent_context(**kwargs)
+            except Exception as e:
+                if "ProcessSingleton" not in str(e) and "already in use" not in str(e):
+                    raise
+                # A leaked browser from an earlier session still holds the profile: take it back once.
+                left = await asyncio.to_thread(reclaim_profile, self.profile_dir)
+                log.warning("browser profile for user %s was locked by a leaked process; reclaimed (%s still alive)", self.user_id, left)
+                self.context = await self._pw.chromium.launch_persistent_context(**kwargs)
             # Keep the advertised Chrome major in step with the real engine; a mismatch
             # is itself a fingerprint. Relaunch once if the cached guess was stale.
             real_major = (self.context.browser.version if self.context.browser else "").split(".")[0]
@@ -81,11 +130,20 @@ class BrowserSession:
         return self
 
     async def __aexit__(self, *exc) -> None:
+        """Close hard. A close that hangs or raises must not leave Chromium holding the profile."""
         try:
-            if self.context:
-                await self.context.close()
-            if self._pw:
-                await self._pw.stop()
+            try:
+                if self.context:
+                    await asyncio.wait_for(self.context.close(), timeout=15)
+            except Exception as e:
+                log.warning("browser context close failed (%s); killing the profile's processes", e)
+            try:
+                if self._pw:
+                    await asyncio.wait_for(self._pw.stop(), timeout=10)
+            except Exception as e:
+                log.warning("playwright stop failed: %s", e)
+            if profile_pids(self.profile_dir):
+                await asyncio.to_thread(reclaim_profile, self.profile_dir)
         finally:
             BROWSER_LOCK.release()
 

@@ -66,6 +66,10 @@ class RemoteHub:
         if rs and rs.clients == 0:
             await self.close(user_id)
 
+    async def close_all(self) -> None:
+        for uid in list(self.sessions):
+            await self.close(uid)
+
     async def close(self, user_id: int) -> None:
         rs = self.sessions.pop(user_id, None)
         if not rs:

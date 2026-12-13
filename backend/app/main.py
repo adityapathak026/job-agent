@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import auth, email, gmail, portals, profile, runs
+from app.browser.remote import hub
 from app.db.session import init_db
 from app.worker import scheduler
 
@@ -22,6 +23,8 @@ async def lifespan(app: FastAPI):
     scheduler.start()
     yield
     scheduler.scheduler.shutdown(wait=False)
+    # Take the remote browsers down with the server; otherwise they outlive it holding the profile lock.
+    await hub.close_all()
 
 
 app = FastAPI(title="job-agent", lifespan=lifespan)
