@@ -53,6 +53,17 @@ Open `.env` in any editor and fill these in. Everything else can stay as is.
 
 Never commit `.env`. It is already in `.gitignore`.
 
+**macOS without Docker: secrets in Keychain instead of `.env`.** `./run.sh` reads these by name at start-up and exports them only into its own process, so `.env` can leave them blank:
+
+| Secret | Keychain command |
+|---|---|
+| OpenRouter key | `security add-generic-password -a openrouter -s openrouter-api-key -w 'KEY' -U` |
+| Anthropic key (optional) | `security add-generic-password -a anthropic -s anthropic-api-key -w 'KEY' -U` |
+| Google OAuth client secret (step 8) | `security add-generic-password -a google -s google-oauth-client-secret -w 'SECRET' -U` |
+| Telegram bot token (step 9f) | `security add-generic-password -a telegram -s telegram-bot-token -w 'TOKEN' -U` |
+
+`-U` updates an existing item. To check a value is there without printing it: `security find-generic-password -s google-oauth-client-secret >/dev/null && echo ok`.
+
 ## 4. Start the agent
 
 **Path A — Docker**
@@ -114,15 +125,57 @@ Go to **Portals**. You will see a card for each portal: LinkedIn, Naukri, Shine,
 
 Sessions persist across restarts until the portal expires them. When one expires, the card turns **expired** and a login task appears on **Needs you**.
 
-## 8. (Optional) Connect Gmail for outcome tracking
+## 8. (Optional) Connect Gmail for outcome tracking, sending and calendar
 
-Without Gmail the agent still tracks outcomes from each portal's "applied jobs" page. Gmail adds rejections, screening calls and interview invites that arrive by email. Reading is **read-only**. If you tick **also allow sending** when connecting, recruiter application e-mails (step 9c) go out from this Gmail too; the agent never sends anything else.
+Without Gmail the agent still tracks outcomes from each portal's "applied jobs" page. Gmail adds rejections, screening calls and interview invites that arrive by e-mail, lets the agent send recruiter e-mails from your own address (step 9c), recognises e-mails you send to recruiters yourself, and can put confirmed interview slots on your Google Calendar. Reading is read-only; the agent never reads or sends anything unrelated to your applications.
 
-1. Go to https://console.cloud.google.com → create a project → **APIs & Services → Enable APIs** → enable **Gmail API**.
-2. **OAuth consent screen** → External → add your own Gmail address as a test user. Under **Scopes**, add `gmail.readonly` and, if you want sending, `gmail.send`.
-3. **Credentials → Create credentials → OAuth client ID** → type **Web application**.
-   Authorised redirect URI: `http://localhost:8000/api/gmail/callback` (replace the host if you run it elsewhere; it must match `BASE_URL` in `.env`).
-4. Copy the client ID and secret into `.env`, restart the agent, then click **Connect Gmail** on the **Settings** page.
+You need a Google OAuth client. It is free and takes about ten minutes.
+
+**8a. Google Cloud Console**
+
+1. Open https://console.cloud.google.com, sign in with the Gmail account you will connect, and create a project (top bar → New Project → name it `job-agent`).
+2. **Enable two APIs**: https://console.cloud.google.com/apis/library/gmail.googleapis.com → Enable, and https://console.cloud.google.com/apis/library/calendar-json.googleapis.com → Enable. The second one is only needed for calendar events, but enabling it now saves a round trip later.
+3. **Consent screen** (https://console.cloud.google.com/auth/branding): user type **External**, app name `job-agent`, your e-mail for support and developer contact. Leave the app in **Testing**; do not publish.
+4. **Test users** (https://console.cloud.google.com/auth/audience): add the Gmail address you will connect. Without this Google answers "Access blocked: job-agent has not completed the Google verification process" (error 403 access_denied).
+5. **Scopes** (https://console.cloud.google.com/auth/scopes): Add or remove scopes, then tick `.../auth/gmail.readonly`, `.../auth/gmail.send` and `.../auth/calendar.events`. Save.
+6. **Credentials** (https://console.cloud.google.com/apis/credentials): Create credentials → OAuth client ID → **Web application** → name `job-agent local`. Under *Authorised redirect URIs* add exactly:
+   ```
+   http://localhost:8000/api/gmail/callback
+   ```
+   Replace host and port if you run elsewhere; it must match `BASE_URL` in `.env`. Create, then copy the **Client ID** and **Client secret**.
+
+**8b. Store the two values**
+
+The client ID is not secret and goes in `.env`:
+```
+GOOGLE_CLIENT_ID=1234567890-abcdefg.apps.googleusercontent.com
+```
+Paste it once; a common slip is ending up with `.apps.googleusercontent.com` twice.
+
+The client secret:
+- **Docker**: put it in `.env` as `GOOGLE_CLIENT_SECRET=…` (the container cannot read a Keychain).
+- **macOS with `./run.sh`**: keep it out of files and in Keychain. `run.sh` reads it by name at start-up:
+  ```
+  security add-generic-password -a google -s google-oauth-client-secret -w 'PASTE_CLIENT_SECRET' -U
+  ```
+  and leave `GOOGLE_CLIENT_SECRET=` empty in `.env`.
+
+Restart the agent after either.
+
+**8c. Connect**
+
+1. Settings → Gmail. The blue "no Google OAuth client" notice is gone. Keep **also allow sending** and **put interview slots on my Google Calendar** ticked as you like, press **Connect Gmail**.
+2. Google warns "Google hasn't verified this app": Advanced → *Go to job-agent (unsafe)*. That is expected for a Testing app that only you use.
+3. Tick the permissions and Continue. Settings shows your address with chips **can send** and **calendar** for the scopes you granted. You can add a missing scope later with **Allow sending** or **Allow calendar** on the same card.
+
+**If it fails**
+
+| Message | Cause |
+|---|---|
+| Access blocked / 403 access_denied | Your address is not a test user (8a step 4) |
+| redirect_uri_mismatch | The redirect URI in the client is not exactly `BASE_URL/api/gmail/callback` |
+| invalid_scope | The API is not enabled or the scope is not on the consent screen (8a steps 2 and 5) |
+| Gmail connection failed: … on Settings | The server shows the exact reason; the common one is a wrong client ID or secret |
 
 ## 9. Choose how cautious the agent should be
 
