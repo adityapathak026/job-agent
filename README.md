@@ -9,7 +9,14 @@ refuses to guess.
 Greenhouse, Lever and Ashby (Workday and other account-gated ATSs are handed to you with a link).
 
 **Outcomes:** Gmail (read-only OAuth) is classified into rejection / screening / interview / offer and
-matched to your applications; portal "applied jobs" pages are read too. The agent never sends mail.
+matched to your applications; portal "applied jobs" pages are read too.
+
+**Also:** add any job board yourself (a search URL with `{query}`); when a portal redirects to a
+company's own career page the agent applies there, and hands you the exact link if it cannot; every
+submission keeps an auditable summary (where, when, what was answered, confirmation text, before/after
+screenshots); and when a posting lists a recruiter's e-mail address the agent can send your application
+from **your own mailbox** with the résumé attached, logging every draft and send. Approvals can be
+granted one by one or all at once.
 
 ## Safety model
 

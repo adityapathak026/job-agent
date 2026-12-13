@@ -90,6 +90,9 @@ class Submission(BaseModel):
     portals: list[str] = Field(default_factory=lambda: [
         "linkedin", "naukri", "shine", "indeed", "wellfound"])
     ats_enabled: bool = True
+    # off: never e-mail · fallback: e-mail the recruiter only when no form could be submitted
+    # · always: e-mail whenever a posting lists a recruiter address (in addition to the form)
+    email_applications: Literal["off", "fallback", "always"] = "fallback"
 
 
 class Profile(BaseModel):

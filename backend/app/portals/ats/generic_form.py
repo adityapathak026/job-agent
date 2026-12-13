@@ -20,7 +20,24 @@ from app.portals.base import ApplyContext, ApplyResult
 APPLY_LINK_RE = re.compile(r"^(apply( now| for this job| to this position)?|i'?m interested|start application)$", re.I)
 
 
-async def _open_application(page: Page, url: str) -> None:
+async def _click_following_popups(page: Page, loc) -> Page:
+    """Click; if the site opened the form in a new tab, continue there."""
+    before = list(page.context.pages)
+    await loc.first.click()
+    await humanize.pause(2, 3.5)
+    new = [p for p in page.context.pages if p not in before]
+    if new:
+        page = new[-1]
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=15000)
+        except Exception:
+            pass
+    return page
+
+
+async def _open_application(page: Page, url: str) -> Page:
+    """Land on the form. Company career pages often need two hops (posting -> Apply ->
+    form, sometimes in a new tab); returns the page that holds the form."""
     await page.goto(url, wait_until="domcontentloaded")
     await humanize.pause(2, 3.5)
     # Greenhouse: the form is below the JD or behind "Apply"; Lever: /apply; Ashby: /application.
@@ -31,13 +48,19 @@ async def _open_application(page: Page, url: str) -> None:
         await page.goto(url.rstrip("/") + "/application", wait_until="domcontentloaded")
         await humanize.pause(2, 3)
     else:
-        p = await common.probe(page)
-        if len(p.get("fields", [])) < 3:
+        for _hop in range(2):
+            p = await common.probe(page)
+            if len(p.get("fields", [])) >= 3:
+                break
+            clicked = False
             for loc in (page.get_by_role("link", name=APPLY_LINK_RE), page.get_by_role("button", name=APPLY_LINK_RE)):
                 if await loc.count():
-                    await loc.first.click()
-                    await humanize.pause(2, 3.5)
+                    page = await _click_following_popups(page, loc)
+                    clicked = True
                     break
+            if not clicked:
+                break
+    return page
 
 
 async def apply_generic(page: Page, url: str, ctx: ApplyContext, facts: list[tuple[str, str]]) -> ApplyResult:
@@ -45,7 +68,7 @@ async def apply_generic(page: Page, url: str, ctx: ApplyContext, facts: list[tup
     if ats in ("workday", "successfactors", "taleo", "icims"):
         return ApplyResult("needs_human", f"{ats} requires a per-company account/password — apply manually",
                            external_url=url, pending_question={"question": f"manual apply ({ats})", "options": [], "url": url})
-    await _open_application(page, url)
+    page = await _open_application(page, url)
     body = await common.page_text(page)
     if common.CLOSED_RE.search(body):
         return ApplyResult("expired", "posting closed")
@@ -61,7 +84,10 @@ async def apply_generic(page: Page, url: str, ctx: ApplyContext, facts: list[tup
                                pending_question={"question": "manual apply (iframe form)", "options": [], "url": page.url})
         if not p.get("fields") and not (p.get("buttons") or {}).get("submit"):
             ev = await common.evidence(page, ctx, "no-form")
-            return ApplyResult("failed", "no application form found", evidence=[ev], external_url=page.url)
+            # The posting is real but the form is not reachable by the agent: hand the link over.
+            return ApplyResult("needs_human", "no application form found on the company site — apply manually",
+                               evidence=[ev], external_url=page.url,
+                               pending_question={"question": "manual apply (company site)", "options": [], "url": page.url})
 
         shot = None
         if step == 0:
@@ -110,8 +136,10 @@ async def apply_generic(page: Page, url: str, ctx: ApplyContext, facts: list[tup
             await humanize.pause(3, 5)
             ev_after = await common.evidence(page, ctx, "after-submit")
             txt = await common.page_text(page)
-            if common.CONFIRM_RE.search(txt) or re.search(r"thank you|application received|we('ll| will) be in touch", txt, re.I):
-                return ApplyResult("applied", "confirmation seen", evidence=[ev_before, ev_after], answers=answers, warns=warns, external_url=page.url)
+            extra = re.compile(r"thank you|application received|we('ll| will) be in touch", re.I)
+            if common.CONFIRM_RE.search(txt) or extra.search(txt):
+                return ApplyResult("applied", "confirmation seen", evidence=[ev_before, ev_after], answers=answers, warns=warns,
+                                   external_url=page.url, confirmation=common.confirmation_snippet(txt, extra))
             err = page.locator("[role=alert], .field_with_errors, .error, [class*=error]").first
             msg = ""
             if await err.count():

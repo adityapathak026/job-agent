@@ -49,6 +49,7 @@ class ApplyResult:
     warns: list[str] = field(default_factory=list)
     pending_question: dict | None = None  # {question, options} when needs_human
     external_url: str = ""                 # when the portal hands off to an ATS
+    confirmation: str = ""                 # the sentence on the page that proved the submit
 
 
 AnswerFn = Callable[[str, list[str] | None], Awaitable[str]]
@@ -64,6 +65,7 @@ class ApplyContext:
     evidence_dir: Path
     tag: str                              # e.g. "app-42"
     log: Callable[[str], None]
+    facts: list[tuple[str, str]] = field(default_factory=list)  # confirmed ProfileFacts (pattern, answer)
 
 
 class PortalAdapter:

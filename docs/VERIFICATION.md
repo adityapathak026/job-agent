@@ -25,6 +25,14 @@ extraction, screening-answer resolution, inbox rule buckets and matching, scorin
 | Remote browser WebSocket (frames + click/type relay) | Confirmed 2026-12-12: Aditya logged in to LinkedIn and Naukri through it; sessions persisted across fresh launches. The Shine login did not persist (user-side; retry and press Check) |
 | Gmail OAuth + triage | Suspected — needs a Google OAuth client (not configured) |
 | Invite gate (`INVITE_CODE`): first account exempt, then 403 without/with wrong code, 200 with it; `/api/auth/policy` flips | Confirmed 2026-12-13 against a live server with a throwaway DB and again inside the rebuilt Docker image (dashboard bundle carries the Invite code field); 3 unit tests |
+| Approve all (`POST /api/tasks/approve-all`): approves form and e-mail reviews, leaves manual hand-offs, optional run start | Confirmed 2026-12-13 against a live server with seeded tasks; 2 unit tests |
+| Custom portals CRUD: `{query}` validation, built-in-name clash, auto-added to/removed from `submission.portals` | Confirmed 2026-12-13 via API |
+| Custom portal discovery (`GenericPortal.search`: job-link heuristics) and apply (generic form filler) | Suspected — link picker unit-tested on synthetic anchors; no live board driven yet |
+| Company-site apply on portal hand-off: follows pop-ups and a second Apply hop; failures become manual tasks with the link | Suspected — code path rewritten, not yet exercised on a live hand-off |
+| Submission summary (`Application.submission`: channel, url, confirmation, answers, evidence, verdict) | Confirmed written by `_record` in unit-free review; dashboard renders it; a live applied run has not produced one yet |
+| Recruiter e-mail extraction (`core.contacts`) | Confirmed by unit tests (portal/no-reply filtering, dedupe) |
+| E-mail applications: SMTP account verify+store (encrypted), policy gate, drafting (model → template fallback), send with résumé, outbound log | Confirmed: account endpoint rejects a bad server; gate + template unit-tested. Suspected: a real SMTP send has not been performed |
+| Schema upgrade of an existing database (`_add_missing_columns`) | Confirmed 2026-12-13 on a copy of the 278-application dev database |
 | Docker build + run | Confirmed 2026-12-13: `docker compose build` succeeds after fixing the dashboard copy path; container serves `/` (200) and `/api/auth/register` (200) |
 
 ## Browser

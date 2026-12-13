@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import admin_user, current_user
 from app.browser.session import BROWSER_LOCK
-from app.db.models import (Application, EmailEvent, GlobalFlag, HumanTask, OAuthToken, PortalSession, Posting, Run,
-                           User, utcnow)
+from app.db.models import (Application, EmailEvent, GlobalFlag, HumanTask, OAuthToken, OutboundEmail, PortalSession,
+                           Posting, Resume, Run, User, utcnow)
+from app.inbox import outbound
 from app.db.session import get_db
 from app.llm import router as llm_router
 from app.pipeline.cycle import run_cycle
@@ -34,14 +35,18 @@ def list_runs(user: User = Depends(current_user), db: Session = Depends(get_db))
     return [_ser_run(r) for r in rows]
 
 
-@router.post("/runs")
-async def start_run(max_applications: int | None = None, user: User = Depends(current_user)):
-    t = _running.get(user.id)
+def _start(user_id: int, max_applications: int | None = None) -> None:
+    t = _running.get(user_id)
     if t and not t.done():
         raise HTTPException(409, "a run is already in progress")
     if BROWSER_LOCK.locked():
         raise HTTPException(409, "the agent browser is busy (another run or a remote session)")
-    _running[user.id] = asyncio.create_task(run_cycle(user.id, trigger="manual", max_applications=max_applications))
+    _running[user_id] = asyncio.create_task(run_cycle(user_id, trigger="manual", max_applications=max_applications))
+
+
+@router.post("/runs")
+async def start_run(max_applications: int | None = None, user: User = Depends(current_user)):
+    _start(user.id, max_applications)
     return {"started": True}
 
 
@@ -63,6 +68,7 @@ def _ser_app(a: Application) -> dict:
     return {"id": a.id, "status": a.status, "score": a.score, "why": a.why, "breakdown": a.breakdown,
             "notes": a.notes, "answers": a.answers, "evidence": a.evidence, "history": a.history,
             "applied_at": a.applied_at, "updated_at": a.updated_at, "mode_at_submit": a.mode_at_submit,
+            "submission": a.submission or {}, "contact_emails": p.contact_emails or [],
             "posting": {"id": p.id, "source": p.source, "url": p.url, "company": p.company, "title": p.title,
                         "location": p.location, "salary": p.salary, "experience": p.experience, "posted": p.posted,
                         "easy_apply": p.easy_apply, "apply_url": p.apply_url,
@@ -132,9 +138,7 @@ def resolve(tid: int, body: Resolve, user: User = Depends(current_user), db: Ses
             app.move("shortlisted", "question answered; will retry")
     elif t.kind == "review":
         if body.approve and app:
-            app.answers = {**(app.answers or {}), "_approved": True}
-            app.move("shortlisted", "approved by user; will submit next run")
-            t.resolution = {"approve": True}
+            t.resolution = _approve(db, user, t, app)
         elif body.done and app and (t.payload or {}).get("url") and "manual" in t.title.lower():
             app.move("applied", "applied manually by user")
             t.resolution = {"manual": True}
@@ -149,6 +153,77 @@ def resolve(tid: int, body: Resolve, user: User = Depends(current_user), db: Ses
     t.resolved, t.resolved_at = True, utcnow()
     db.commit()
     return {"ok": True}
+
+
+def _approve(db: Session, user: User, t: HumanTask, app: Application) -> dict:
+    """Approve one review task. Form approvals are queued for the next run; e-mail
+    approvals are sent right now from the user's own account."""
+    email = (t.payload or {}).get("email")
+    if not email:
+        app.answers = {**(app.answers or {}), "_approved": True}
+        app.move("shortlisted", "approved by user; will submit next run")
+        return {"approve": True}
+    rec = db.get(OutboundEmail, email.get("outbound_id") or 0)
+    cfg = outbound.load_config(db, user.id)
+    if not rec:
+        return {"approve": True, "error": "draft no longer exists"}
+    if cfg:
+        resume = db.scalar(select(Resume).where(Resume.user_id == user.id, Resume.is_primary.is_(True))) or \
+            db.scalar(select(Resume).where(Resume.user_id == user.id).order_by(Resume.id.desc()))
+        ok = outbound.deliver(rec, cfg, resume.path if resume else None)
+    else:
+        ok, rec.status, rec.error = False, "failed", "no e-mail account configured"
+    app.move("applied" if ok else app.status, f"e-mailed application to {rec.to_addr}" if ok else f"e-mail failed: {rec.error}")
+    app.submission = {**(app.submission or {}), "email": {**((app.submission or {}).get("email") or {}),
+                                                         "status": rec.status, "error": rec.error}}
+    return {"approve": True, "sent": ok, "error": rec.error}
+
+
+class ApproveAll(BaseModel):
+    run: bool = False  # also start a run so approved forms go out now
+
+
+@router.post("/tasks/approve-all")
+async def approve_all(body: ApproveAll, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Approve every pending application review at once (forms and e-mails). Manual-apply
+    hand-offs are left alone: only a human can do those."""
+    rows = db.scalars(select(HumanTask).where(HumanTask.user_id == user.id, HumanTask.kind == "review",
+                                              HumanTask.resolved.is_(False))).all()
+    n, sent, errors = 0, 0, []
+    for t in rows:
+        if "manual" in t.title.lower() or not t.application_id:
+            continue
+        app = db.get(Application, t.application_id)
+        if not app:
+            continue
+        res = _approve(db, user, t, app)
+        t.resolved, t.resolved_at, t.resolution = True, utcnow(), res
+        n += 1
+        sent += 1 if res.get("sent") else 0
+        if res.get("error"):
+            errors.append(f"{app.posting.company}: {res['error']}")
+    db.commit()
+    started = False
+    if body.run and n:
+        try:
+            _start(user.id)
+            started = True
+        except HTTPException:
+            started = False
+    return {"approved": n, "emails_sent": sent, "errors": errors, "run_started": started}
+
+
+@router.get("/emails")
+def emails(application_id: int | None = None, limit: int = 200, user: User = Depends(current_user),
+           db: Session = Depends(get_db)):
+    """The outbound e-mail log: every draft, what happened to it, and when."""
+    stmt = select(OutboundEmail).where(OutboundEmail.user_id == user.id)
+    if application_id:
+        stmt = stmt.where(OutboundEmail.application_id == application_id)
+    rows = db.scalars(stmt.order_by(OutboundEmail.id.desc()).limit(min(limit, 1000))).all()
+    return [{"id": r.id, "application_id": r.application_id, "to": r.to_addr, "subject": r.subject, "body": r.body,
+             "resume": r.resume_name, "status": r.status, "error": r.error, "message_id": r.message_id,
+             "created_at": r.created_at, "sent_at": r.sent_at} for r in rows]
 
 
 @router.get("/summary")

@@ -106,6 +106,7 @@ class Posting(Base):
     apply_url: Mapped[str] = mapped_column(Text, default="")  # off-site / ATS link if any
     description: Mapped[str] = mapped_column(Text, default="")
     raw: Mapped[dict] = mapped_column(JSON, default=dict)
+    contact_emails: Mapped[list] = mapped_column(JSON, default=list)  # recruiter addresses found in the post
     discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -124,6 +125,9 @@ class Application(Base):
     evidence: Mapped[list] = mapped_column(JSON, default=list)  # screenshot paths
     notes: Mapped[str] = mapped_column(Text, default="")
     history: Mapped[list] = mapped_column(JSON, default=list)  # [{at, status, note}]
+    # What actually went out, for the user to audit: channel, url, confirmation text,
+    # résumé, answers, screenshots, verdict. Written once per submit attempt.
+    submission: Mapped[dict] = mapped_column(JSON, default=dict)
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow,
                                                  onupdate=utcnow)
@@ -200,6 +204,38 @@ class OAuthToken(Base):
     encrypted: Mapped[bytes] = mapped_column(Text)  # Fernet token of the credentials JSON
     account_email: Mapped[str] = mapped_column(String(255), default="")
     last_sync: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CustomPortal(Base):
+    """A job board the user added themselves: a search URL with {query} (and optional
+    {location}) placeholders. Driven by the generic adapter + generic form filler."""
+    __tablename__ = "custom_portals"
+    __table_args__ = (UniqueConstraint("user_id", "name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(32))          # slug, also the PortalSession key
+    label: Mapped[str] = mapped_column(String(64), default="")
+    search_url: Mapped[str] = mapped_column(Text)
+    login_url: Mapped[str] = mapped_column(Text, default="")  # empty = public board, no login
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OutboundEmail(Base):
+    """Every application e-mail the agent drafted, whether or not it was sent."""
+    __tablename__ = "outbound_emails"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id"), index=True)
+    to_addr: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(Text, default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    resume_name: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft|awaiting_approval|sent|failed|skipped
+    error: Mapped[str] = mapped_column(Text, default="")
+    message_id: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class GlobalFlag(Base):

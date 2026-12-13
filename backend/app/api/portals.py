@@ -3,16 +3,20 @@ from __future__ import annotations
 import asyncio
 import json
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_user, ws_user
 from app.browser.remote import FRAME_INTERVAL, hub
 from app.browser.session import BROWSER_LOCK, BrowserSession
-from app.db.models import HumanTask, PortalSession, User, utcnow
+from app.core.profile_schema import Profile
+from app.db.models import CustomPortal, HumanTask, PortalSession, User, utcnow
 from app.db.session import SessionLocal, get_db
-from app.portals.registry import ADAPTERS, PORTAL_NAMES
+from app.portals.registry import ADAPTERS, adapters_for
 
 router = APIRouter(prefix="/api", tags=["portals"])
 
@@ -20,19 +24,78 @@ router = APIRouter(prefix="/api", tags=["portals"])
 @router.get("/portals")
 def list_portals(user: User = Depends(current_user), db: Session = Depends(get_db)):
     rows = {r.portal: r for r in db.scalars(select(PortalSession).where(PortalSession.user_id == user.id)).all()}
-    return [{"portal": n, "status": rows[n].status if n in rows else "never",
-             "last_checked": rows[n].last_checked if n in rows else None,
-             "login_url": ADAPTERS[n].login_url} for n in PORTAL_NAMES]
+    custom = {c.name: c for c in db.scalars(select(CustomPortal).where(CustomPortal.user_id == user.id)).all()}
+    out = []
+    for n, a in adapters_for(db, user.id).items():
+        c = custom.get(n)
+        out.append({"portal": n, "label": getattr(a, "label", n), "status": rows[n].status if n in rows else "never",
+                    "last_checked": rows[n].last_checked if n in rows else None, "login_url": a.login_url,
+                    "custom": c is not None, "id": c.id if c else None, "search_url": c.search_url if c else "",
+                    "needs_login": bool(a.login_url)})
+    return out
+
+
+class CustomPortalIn(BaseModel):
+    label: str
+    search_url: str
+    login_url: str = ""
+
+
+def _slug(label: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:32] or "portal"
+
+
+def _set_portals(user: User, fn) -> None:
+    prof = Profile.model_validate(user.profile.data or {})
+    prof.submission.portals = fn(list(prof.submission.portals))
+    user.profile.data = prof.model_dump()
+
+
+@router.post("/portals/custom")
+def add_custom_portal(body: CustomPortalIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Add any job board: a results URL with {query} (and optionally {location}) in it."""
+    url = body.search_url.strip()
+    if not url.lower().startswith(("http://", "https://")) or "{query}" not in url:
+        raise HTTPException(400, "search_url must start with http(s):// and contain {query} where the search term goes")
+    if body.login_url and not body.login_url.lower().startswith(("http://", "https://")):
+        raise HTTPException(400, "login_url must start with http(s)://")
+    name = _slug(body.label)
+    if name in ADAPTERS:
+        raise HTTPException(400, f"{name} is a built-in portal")
+    if db.scalar(select(CustomPortal).where(CustomPortal.user_id == user.id, CustomPortal.name == name)):
+        raise HTTPException(400, "you already have a portal with that name")
+    row = CustomPortal(user_id=user.id, name=name, label=body.label.strip()[:64], search_url=url,
+                       login_url=body.login_url.strip())
+    db.add(row)
+    _set_portals(user, lambda ps: ps if name in ps else [*ps, name])
+    db.commit()
+    return {"id": row.id, "portal": name, "label": row.label}
+
+
+@router.delete("/portals/custom/{pid}")
+def delete_custom_portal(pid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    row = db.get(CustomPortal, pid)
+    if not row or row.user_id != user.id:
+        raise HTTPException(404)
+    name = row.name
+    db.delete(row)
+    for ps in db.scalars(select(PortalSession).where(PortalSession.user_id == user.id, PortalSession.portal == name)).all():
+        db.delete(ps)
+    _set_portals(user, lambda ps: [p for p in ps if p != name])
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/portals/{portal}/connect")
-async def connect(portal: str, user: User = Depends(current_user)):
+async def connect(portal: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Open the user's agent browser on the portal's login page for remote driving."""
-    if portal not in ADAPTERS:
+    adapters = adapters_for(db, user.id)
+    if portal not in adapters:
         raise HTTPException(404, "unknown portal")
     if BROWSER_LOCK.locked() and user.id not in hub.sessions:
         raise HTTPException(409, "the agent browser is busy with a run; try again in a few minutes")
-    await hub.open(user.id, ADAPTERS[portal].login_url, purpose=f"login:{portal}")
+    a = adapters[portal]
+    await hub.open(user.id, a.login_url or getattr(a, "home_url", "") or "about:blank", purpose=f"login:{portal}")
     return {"ws": f"/api/remote/ws", "portal": portal}
 
 
@@ -53,19 +116,20 @@ async def remote_close(user: User = Depends(current_user)):
 
 @router.post("/portals/{portal}/check")
 async def check(portal: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if portal not in ADAPTERS:
+    adapters = adapters_for(db, user.id)
+    if portal not in adapters:
         raise HTTPException(404)
     rs = hub.sessions.get(user.id)
     error = ""
     try:
         if rs:
             # Use a fresh tab: the remote tab may be mid-navigation from the user's clicks.
-            ok = await ADAPTERS[portal].is_logged_in(await rs.session.page(f"check-{portal}"))
+            ok = await adapters[portal].is_logged_in(await rs.session.page(f"check-{portal}"))
         else:
             if BROWSER_LOCK.locked():
                 raise HTTPException(409, "agent browser busy")
             async with BrowserSession(user.id) as b:
-                ok = await ADAPTERS[portal].is_logged_in(await b.page(portal))
+                ok = await adapters[portal].is_logged_in(await b.page(portal))
     except HTTPException:
         raise
     except Exception as e:  # a flaky navigation must not read as "logged out" silently

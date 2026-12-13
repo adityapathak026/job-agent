@@ -138,6 +138,31 @@ Also set the **daily application cap** (default 8) and the **score threshold** (
 
 **Hard stops that always block a submit**, in any mode: résumé not attached · a required question with no profile fact · payment, Aadhaar, PAN, bank or password fields · captcha · same role at the same company already applied · daily cap reached.
 
+## 9b. Add your own job boards (optional)
+
+Built-in portals are LinkedIn, Naukri, Shine, Indeed and Wellfound. To add another board:
+
+1. On the board's website, search for one of your target roles and copy the address of the results page.
+2. In it, replace your search term with `{query}` (and the location, if present, with `{location}`).
+   Example: `https://www.foundit.in/srp/results?query={query}&locations={location}`
+3. Go to **Portals → Add a portal**, give it a name, paste the address, add the login page address if the board needs an account, and click **Add**.
+4. If it needs login, click **Log in** on its card and sign in through the remote browser as in step 7.
+
+The agent reads job links from that results page for each of your target roles and applies through the board's own form. Boards it has never seen are **Suspected** until you have watched one run: keep them in Dry run or Approve-each first.
+
+## 9c. Let the agent e-mail recruiters (optional)
+
+Some postings say "send your CV to name@company.com". The agent can do that for you, from your own mailbox, with your résumé attached.
+
+1. **Settings → E-mail account.** For Gmail: turn on 2-step verification, create an App Password at myaccount.google.com/apppasswords, then enter `smtp.gmail.com`, port `587`, your Gmail address and that App Password. Other providers: use their SMTP host and port. The agent logs in once to verify before saving; the password is stored encrypted.
+2. **Settings → Autonomy → E-mail recruiters.** Choose when to send:
+   - *only when no form could be submitted* (default) — the e-mail is a fallback.
+   - *whenever a posting lists an address* — in addition to the form.
+   - *never*.
+3. E-mails follow your mode: **Dry run** only drafts, **Approve each** shows you the full e-mail on Needs you before sending, **Full auto** sends. The same address is never e-mailed twice for the same role, and no-reply or portal addresses are never used.
+
+Every draft and send is kept in the application's **Submission summary** (Pipeline → click a row).
+
 ## 10. Run it
 
 - **Right now:** on the **Dashboard** click **Run now**. Watch progress on **Runs**.
@@ -147,11 +172,16 @@ Each cycle: discover new roles on your connected portals → score them against 
 
 ## 11. Check "Needs you" regularly
 
-Anything the agent refused to guess becomes a task here:
+Anything the agent refused to guess becomes a task here. When several approvals pile up, **Approve all** approves every pending form and e-mail in one click; **Approve all & run now** also starts a run so the approved forms go out immediately. Manual-apply hand-offs are never bulk-approved: those need you.
 
 - **Question** — a form asked something not in your profile. Type the answer once. It is saved to your profile and reused forever.
 - **Login / captcha** — a portal session expired or showed a captcha. Click through to the remote browser and handle it.
-- **Approval** — in Approve-each mode, review the filled form and approve or reject.
+- **Approval** — in Approve-each mode, review the filled form (or the drafted e-mail) and approve or reject.
+- **Manual apply** — a portal sent the agent to a company site whose form it could not complete (for example Workday, which demands its own account, or a form inside an iframe). The task holds the exact link; click **I applied** once you have done it so the record stays correct.
+
+## 11b. Check what was actually submitted
+
+Open **Pipeline**, filter by **applied**, and click a row. The **Submission summary** shows where it went (portal, company career page or e-mail), when, which résumé, every answer typed into the form, the confirmation sentence the page showed, and the before/after screenshots. A **confirmed** chip means the page itself acknowledged the submission; **unconfirmed** means submit was clicked but no acknowledgement text was seen, so check the screenshot and the portal's applied list.
 
 ## 12. Pausing and stopping
 

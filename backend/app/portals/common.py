@@ -160,6 +160,17 @@ async def page_text(page: Page) -> str:
         return ""
 
 
+def confirmation_snippet(text: str, extra: re.Pattern | None = None) -> str:
+    """The sentence that matched CONFIRM_RE (or `extra`), for the submission summary."""
+    m = CONFIRM_RE.search(text) or (extra.search(text) if extra else None)
+    if not m:
+        return ""
+    start = max(0, text.rfind(".", 0, m.start()) + 1, m.start() - 120)
+    end = text.find(".", m.end())
+    end = m.end() + 160 if end == -1 else min(end + 1, m.end() + 160)
+    return re.sub(r"\s+", " ", text[start:end]).strip()[:240]
+
+
 async def looks_confirmed(page: Page) -> bool:
     return bool(CONFIRM_RE.search(await page_text(page)))
 

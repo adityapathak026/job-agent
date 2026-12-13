@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, gmail, portals, profile, runs
+from app.api import auth, email, gmail, portals, profile, runs
 from app.db.session import init_db
 from app.worker import scheduler
 
@@ -25,7 +25,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="job-agent", lifespan=lifespan)
-for r in (auth.router, profile.router, portals.router, runs.router, gmail.router):
+for r in (auth.router, profile.router, portals.router, runs.router, gmail.router, email.router):
     app.include_router(r)
 
 

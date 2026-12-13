@@ -17,18 +17,20 @@ from app.browser import humanize
 from app.browser.session import BrowserSession
 from app.config import settings
 from app.core import answers as answers_mod
+from app.core.contacts import extract_emails
 from app.core.identity import canon_url, role_key
 from app.core.preflight import GateContext, known_answer_terms
 from app.core.profile_schema import Profile
 from app.core.scoring import score_postings
-from app.db.models import (REAPPLYABLE, Application, GlobalFlag, HumanTask, PortalSession, Posting,
+from app.db.models import (REAPPLYABLE, Application, GlobalFlag, HumanTask, OutboundEmail, PortalSession, Posting,
                            ProfileFact, Resume, Run, User, utcnow)
 from app.db.session import SessionLocal
+from app.inbox import outbound
 from app.pipeline import track
 from app.portals.ats import boards
 from app.portals.ats.generic_form import apply_generic
 from app.portals.base import ApplyContext, ApplyResult, PostingData
-from app.portals.registry import ADAPTERS
+from app.portals.registry import adapters_for
 
 log = logging.getLogger(__name__)
 
@@ -73,12 +75,14 @@ def _upsert_posting(db: Session, user_id: int, pd: PostingData) -> tuple[Posting
     if row:
         if pd.description and not row.description:
             row.description = pd.description
+            row.contact_emails = extract_emails(pd.description)
         return row, False
     row = Posting(user_id=user_id, source=pd.source, external_id=pd.external_id, url=pd.url, url_key=key,
                   role_key=role_key(pd.company, pd.title), company=pd.company, title=pd.title,
                   location=pd.location, salary=pd.salary, experience=pd.experience, posted=pd.posted,
                   easy_apply=pd.easy_apply, apply_url=pd.apply_url, description=pd.description,
-                  raw={**pd.raw, "skills": pd.skills})
+                  raw={**pd.raw, "skills": pd.skills},
+                  contact_emails=extract_emails(f"{pd.description}\n{pd.raw.get('snippet', '')}"))
     db.add(row)
     db.flush()
     return row, True
@@ -116,7 +120,7 @@ async def run_cycle(user_id: int, trigger: str = "schedule", max_applications: i
     run.log_path = str(rlog.path)
     counts: dict = {"scanned": {}, "new": 0, "shortlisted": 0, "rejected": 0, "needs_scoring": 0,
                     "applied": 0, "skipped": 0, "needs_human": 0, "incomplete": 0, "expired": 0,
-                    "failed": 0, "dry_run": 0, "external": 0, "inbox": {}}
+                    "failed": 0, "dry_run": 0, "external": 0, "emailed": 0, "emails_drafted": 0, "inbox": {}}
     try:
         await asyncio.wait_for(_cycle(db, run, user_id, counts, rlog, max_applications),
                                timeout=settings.run_timeout_minutes * 60)
@@ -171,6 +175,7 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
 
     facts = _facts(db, user_id)
     evidence_dir = settings.user_dir(user_id) / "evidence"
+    adapters = adapters_for(db, user_id)
 
     # Re-arm applications whose human task was answered since the last run.
     for app in db.scalars(select(Application).where(Application.user_id == user_id,
@@ -185,7 +190,7 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
         # ---- Discover ------------------------------------------------------------
         discovered: list[PostingData] = []
         for name in prof.submission.portals:
-            adapter = ADAPTERS.get(name)
+            adapter = adapters.get(name)
             if not adapter:
                 continue
             ps = db.scalar(select(PortalSession).where(PortalSession.user_id == user_id, PortalSession.portal == name))
@@ -298,7 +303,7 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                 break
             attempted += 1
             posting = app.posting
-            adapter = ADAPTERS.get(posting.source)
+            adapter = adapters.get(posting.source)
             gate = GateContext(mode=mode, applied_today=applied_today, daily_cap=cap,
                                is_duplicate=_is_duplicate(db, user_id, posting, app.id),
                                approved_by_human=bool((app.answers or {}).get("_approved")),
@@ -313,7 +318,7 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                 return await answers_mod.draft_why_role(_prof, _facts, _p.company, _p.title, _p.description)
 
             ctx = ApplyContext(profile=prof, resume_path=resume.path, gate=gate, answer=_answer, why_role=_why,
-                               evidence_dir=evidence_dir, tag=f"app-{app.id}", log=rlog)
+                               evidence_dir=evidence_dir, tag=f"app-{app.id}", log=rlog, facts=facts)
             try:
                 if adapter:
                     page = await browser.page(posting.source)
@@ -321,6 +326,7 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                         try:
                             posting.description = await adapter.fetch_description(page, PostingData(
                                 source=posting.source, url=posting.url, external_id=posting.external_id))
+                            posting.contact_emails = extract_emails(posting.description)
                             db.commit()
                         except Exception as e:
                             rlog(f"#{app.id} description fetch failed: {e}")
@@ -328,12 +334,8 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                                      company=posting.company, external_id=posting.external_id,
                                      description=posting.description, apply_url=posting.apply_url)
                     res = await adapter.apply(page, pd, ctx)
-                    if res.outcome == "external" and res.external_url:
-                        posting.apply_url = res.external_url
-                        db.commit()
-                        if prof.submission.ats_enabled:
-                            rlog(f"#{app.id} off-site -> {res.external_url}")
-                            res = await apply_generic(await browser.page("ats"), res.external_url, ctx, facts)
+                    if res.outcome == "external":
+                        res = await _apply_on_company_site(browser, posting, res, ctx, facts, prof, rlog, app.id)
                 else:
                     # ATS board posting: apply directly on the ATS.
                     res = await apply_generic(await browser.page("ats"), posting.apply_url or posting.url, ctx, facts)
@@ -342,6 +344,11 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                 rlog(f"#{app.id} exception\n{traceback.format_exc()}")
 
             _record(db, user_id, app, res, mode, resume.filename, counts, rlog)
+            db.commit()
+            try:
+                await _maybe_email(db, user_id, app, res.outcome, prof, facts, resume, mode, counts, rlog)
+            except Exception as e:
+                rlog(f"#{app.id} email step failed: {type(e).__name__}: {str(e)[:160]}")
             db.commit()
             await humanize.long_pause()
 
@@ -358,6 +365,82 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
         db.commit()
 
 
+def _manual(reason: str, url: str, evidence: list[str] | None = None, answers: dict | None = None) -> ApplyResult:
+    return ApplyResult("needs_human", reason, evidence=evidence or [], answers=answers or {}, external_url=url,
+                       pending_question={"question": "manual apply (company site)", "options": [], "url": url})
+
+
+async def _apply_on_company_site(browser: BrowserSession, posting: Posting, res: ApplyResult, ctx: ApplyContext,
+                                 facts: list[tuple[str, str]], prof: Profile, rlog: RunLogger, app_id: int) -> ApplyResult:
+    """A portal handed us off to the company's own site: apply there with the generic form
+    filler. Whatever cannot be completed becomes a manual task holding the exact link,
+    so the posting is never silently dropped."""
+    url = res.external_url
+    if url:
+        posting.apply_url = url
+    if not url:
+        return _manual("off-site posting but the company link could not be read — apply manually", posting.url, res.evidence)
+    if not prof.submission.ats_enabled:
+        return _manual("off-site posting; applying on company sites is off in Settings — apply manually", url, res.evidence)
+    rlog(f"#{app_id} off-site -> {url}")
+    try:
+        out = await apply_generic(await browser.page("ats"), url, ctx, facts)
+    except Exception as e:
+        out = ApplyResult("failed", f"exception: {type(e).__name__}: {str(e)[:160]}", external_url=url)
+    if out.outcome == "failed":
+        out = _manual(f"company site: {out.reason} — apply manually", out.external_url or url, out.evidence, out.answers)
+    out.evidence = [*res.evidence, *out.evidence]
+    out.external_url = out.external_url or url
+    return out
+
+
+async def _maybe_email(db: Session, user_id: int, app: Application, portal_outcome: str, prof: Profile,
+                       facts: list[tuple[str, str]], resume: Resume, mode: str, counts: dict, rlog: RunLogger) -> None:
+    """E-mail the recruiter address found in the posting, under the user's policy and mode."""
+    posting = app.posting
+    policy = prof.submission.email_applications
+    to, why = outbound.should_email(policy, portal_outcome, posting.contact_emails or [],
+                                    outbound.already_mailed(db, user_id, posting.role_key))
+    if not to:
+        if posting.contact_emails and policy != "off":
+            rlog(f"#{app.id} email: {why}")
+        return
+    cfg = outbound.load_config(db, user_id)
+    if not cfg:
+        _human_task(db, user_id, "setup", "Add your e-mail account in Settings so the agent can e-mail recruiters it finds in postings",
+                    {"page": "/settings"})
+        rlog(f"#{app.id} email: recruiter address found ({to}) but no e-mail account is configured")
+        return
+    subject, body, by = await outbound.draft(prof, facts, posting.company, posting.title, posting.description)
+    rec = OutboundEmail(user_id=user_id, application_id=app.id, to_addr=to, subject=subject, body=body,
+                        resume_name=resume.filename)
+    db.add(rec)
+    db.flush()
+    if mode == "dry_run":
+        rec.status = "draft"
+        counts["emails_drafted"] += 1
+        app.move(app.status, f"dry_run: drafted e-mail to {to}")
+    elif mode == "approve_each" and not (app.answers or {}).get("_approved"):
+        rec.status = "awaiting_approval"
+        counts["needs_human"] += 1
+        _human_task(db, user_id, "review", f"Approve e-mail application: {posting.company} — {posting.title}",
+                    {"email": {"to": to, "subject": subject, "body": body, "outbound_id": rec.id, "resume": resume.filename},
+                     "url": posting.url, "company": posting.company, "title": posting.title}, app.id)
+        if app.status != "applied":
+            app.move("needs_human", f"e-mail to {to} awaiting your approval")
+    else:
+        if await asyncio.to_thread(outbound.deliver, rec, cfg, resume.path):
+            counts["emailed"] += 1
+            app.move("applied", f"e-mailed application to {to}" if app.status != "applied" else f"also e-mailed {to}")
+        else:
+            counts["failed"] += 1
+            app.move(app.status, f"e-mail to {to} failed: {rec.error}")
+    app.submission = {**(app.submission or {}),
+                      "email": {"to": to, "subject": subject, "drafted_by": by, "outbound_id": rec.id, "status": rec.status,
+                                "at": utcnow().isoformat(timespec="seconds")}}
+    rlog(f"#{app.id} email -> {to}: {rec.status} (drafted by {by})")
+
+
 def _record(db: Session, user_id: int, app: Application, res: ApplyResult, mode: str, resume_name: str,
             counts: dict, rlog: RunLogger) -> None:
     app.answers = {**(app.answers or {}), **(res.answers or {})}
@@ -365,6 +448,17 @@ def _record(db: Session, user_id: int, app: Application, res: ApplyResult, mode:
     app.mode_at_submit = mode
     app.resume_used = resume_name
     o = res.outcome
+    posting = app.posting
+    url = res.external_url or posting.url
+    channel = ("company_site" if res.external_url and canon_url(res.external_url) != canon_url(posting.url)
+               else posting.source)
+    confirmed = o == "applied" and bool(res.confirmation or "confirmation" in res.reason)
+    app.submission = {**(app.submission or {}), "channel": channel, "url": url, "mode": mode, "outcome": o,
+                      "at": utcnow().isoformat(timespec="seconds"), "reason": res.reason[:300], "resume": resume_name,
+                      "confirmation": res.confirmation, "evidence": [e for e in res.evidence if e],
+                      "answers": {k: v for k, v in (res.answers or {}).items() if not str(k).startswith("_")},
+                      "warns": res.warns, "blocks": res.blocks,
+                      "verdict": "confirmed" if confirmed else ("unconfirmed" if o in ("applied", "incomplete") else o)}
     if o == "applied":
         app.move("applied", res.reason); counts["applied"] += 1
     elif o == "incomplete":
@@ -403,6 +497,7 @@ def _report(counts: dict, rlog: RunLogger) -> str:
         f"Applied: {counts['applied']} · incomplete {counts['incomplete']} · dry-run {counts['dry_run']}",
         f"Skipped: {counts['skipped']} · needs human {counts['needs_human']} · expired {counts['expired']}"
         f" · failed {counts['failed']}",
+        f"E-mail: sent {counts.get('emailed', 0)} · drafted {counts.get('emails_drafted', 0)}",
         "Inbox: " + (", ".join(f"{k} {v}" for k, v in inbox.items()) if inbox else "not triaged"),
     ]
     return "\n".join(lines)
