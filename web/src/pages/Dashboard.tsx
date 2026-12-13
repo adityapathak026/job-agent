@@ -80,10 +80,11 @@ export default function Dashboard() {
       {s.gmail.needs_reply?.length > 0 && (
         <Card variant="outlined"><CardContent>
           <Typography variant="h6" gutterBottom>Mail that needs your reply</Typography>
-          <Typography variant="caption" color="text.secondary">The agent never sends mail on your behalf.</Typography>
+          <Typography variant="caption" color="text.secondary">Replies to recruiters are yours to write; the agent only points them out.</Typography>
           {s.gmail.needs_reply.map((m: any) => (
             <Box key={m.id} sx={{ py: 1, borderBottom: "1px solid #eee" }}>
-              <Chip size="small" label={m.bucket} sx={{ mr: 1 }} /><b>{m.subject}</b> <Typography variant="caption" color="text.secondary">{m.sender}</Typography>
+              <Chip size="small" label={m.bucket} sx={{ mr: 1 }} /><b>{m.subject}</b> <Typography variant="caption" color="text.secondary">{m.sender}{m.received_at && ` · ${new Date(m.received_at).toLocaleDateString()}`}</Typography>
+              {m.link && <Button size="small" href={m.link} target="_blank" rel="noreferrer" sx={{ ml: 1 }}>Open in Gmail</Button>}
               <Typography variant="body2">{m.summary}</Typography>
             </Box>
           ))}

@@ -45,3 +45,12 @@ def test_follow_up_message_has_reply_headers_and_no_attachment(tmp_path):
     msg = outbound.build_message(sender, "hr@acme.com", "Re: Frontend", "ping", None, in_reply_to="<abc@mail>")
     assert msg["In-Reply-To"] == "<abc@mail>" and msg["References"] == "<abc@mail>"
     assert list(msg.iter_attachments()) == []
+
+
+def test_parse_subject_recruiter_threads():
+    from app.pipeline.followup import parse_subject
+    assert parse_subject("As Discussed :: Job Opportunity at Stewart Title (Frontend Developer)") == ("Stewart Title", "Frontend Developer")
+    assert parse_subject("Re: Application for Senior React Developer at Acme Corp") == ("Acme Corp", "Senior React Developer")
+    assert parse_subject("Frontend Engineer - Beta Labs") == ("Beta Labs", "Frontend Engineer")
+    assert parse_subject("Lunch on Friday?") == ("", "")
+    assert parse_subject("Invoice #4411 - Acme Corp") == ("", "")

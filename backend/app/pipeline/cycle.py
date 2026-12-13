@@ -22,10 +22,10 @@ from app.core.identity import canon_url, role_key
 from app.core.preflight import GateContext, known_answer_terms
 from app.core.profile_schema import Profile
 from app.core.scoring import score_postings
-from app.db.models import (REAPPLYABLE, Application, GlobalFlag, HumanTask, OutboundEmail, PortalSession, Posting,
+from app.db.models import (REAPPLYABLE, Application, GlobalFlag, HumanTask, OAuthToken, OutboundEmail, PortalSession, Posting,
                            ProfileFact, Resume, Run, User, utcnow)
 from app.db.session import SessionLocal
-from app.inbox import outbound
+from app.inbox import alerts, outbound
 from app.pipeline import followup, track
 from app.portals.ats import boards
 from app.portals.ats.generic_form import apply_generic
@@ -189,6 +189,7 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
     async with BrowserSession(user_id) as browser:
         # ---- Discover ------------------------------------------------------------
         discovered: list[PostingData] = []
+        logged_in_portals: set[str] = set()
         for name in prof.submission.portals:
             adapter = adapters.get(name)
             if not adapter:
@@ -216,6 +217,7 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                 rlog(f"{name}: not logged in — dry_run continues on the public search page")
             else:
                 ps.status = "connected"
+                logged_in_portals.add(name)
                 db.commit()
             try:
                 rows = await adapter.search(page, prof)
@@ -242,10 +244,21 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             except Exception as e:
                 rlog(f"ats boards failed: {e}")
 
+        # Job-alert mail is a discovery source too: every job link in it enters the funnel.
+        gtok = db.scalar(select(OAuthToken).where(OAuthToken.user_id == user_id, OAuthToken.provider == "gmail"))
+        if gtok:
+            try:
+                rows = await alerts.discover_from_alerts(db, user_id, gtok, rlog)
+                counts["scanned"]["mail-alerts"] = len(rows)
+                discovered.extend(rows)
+                db.commit()
+            except Exception as e:
+                rlog(f"mail alerts failed: {type(e).__name__}: {str(e)[:160]}")
+
         # ---- Persist + dedupe -------------------------------------------------------
         new_apps: list[Application] = []
         for pd in discovered:
-            if not pd.url or not pd.title:
+            if not pd.url or (not pd.title and not pd.raw.get("from_alert")):
                 continue
             posting, created = _upsert_posting(db, user_id, pd)
             app = db.scalar(select(Application).where(Application.user_id == user_id, Application.posting_id == posting.id))
@@ -261,6 +274,27 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             else:
                 new_apps.append(app)
         counts["new"] = len(new_apps)
+        db.commit()
+        # Alert links arrive as bare ids: read title, company and text on the portal before scoring.
+        fetched = 0
+        for app in new_apps:
+            p = app.posting
+            if p.description or not (p.raw or {}).get("from_alert") or fetched >= 15:
+                continue
+            adapter = adapters.get(p.source)
+            if not adapter or (p.source not in logged_in_portals and not getattr(adapter, "public_search", False)):
+                continue
+            try:
+                page = await browser.page(p.source)
+                p.description = await adapter.fetch_description(page, PostingData(source=p.source, url=p.url, external_id=p.external_id))
+                t, c = alerts.title_company_from_page_title(p.source, await page.title())
+                p.title, p.company = p.title or t, p.company or c
+                p.role_key = role_key(p.company, p.title)
+                p.contact_emails = extract_emails(p.description)
+                fetched += 1
+                await humanize.pause(1.5, 3)
+            except Exception as e:
+                rlog(f"#{app.id} alert posting read failed: {type(e).__name__}: {str(e)[:120]}")
         db.commit()
         rlog(f"{len(new_apps)} new postings to score")
 

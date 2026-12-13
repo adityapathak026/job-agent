@@ -251,7 +251,9 @@ async def summary(user: User = Depends(current_user), db: Session = Depends(get_
             "gmail": {"connected": bool(gmail), "account": gmail.account_email if gmail else "",
                       "last_sync": gmail.last_sync if gmail else None, "unmatched": unmatched,
                       "needs_reply": [{"id": e.id, "subject": e.subject, "sender": e.sender, "summary": e.summary,
-                                       "bucket": e.bucket} for e in needs_reply]},
+                                       "bucket": e.bucket, "received_at": e.received_at,
+                                       "link": f"https://mail.google.com/mail/?authuser={gmail.account_email}#all/{e.message_id}" if gmail else ""}
+                                      for e in needs_reply]},
             "portals": {p.portal: p.status for p in portals},
             "global_paused": bool(flag and flag.value == "1"), "user_paused": user.paused,
             "llm": await llm_router.health()}

@@ -171,7 +171,10 @@ With Gmail connected, the agent also:
 - **Follows up when nobody replies.** Settings → Autonomy: *Follow up after (days)*, default 2, and *Max follow-ups per job*, default 1. Change them whenever you like; the next sync uses the new values. A follow-up goes out only if Gmail shows no reply from that recruiter, in the original thread, without re-attaching the résumé. It follows your mode: Dry run drafts, Approve each shows it on Needs you, Full auto sends.
 - Covers three cases: applications the agent e-mailed, applications you e-mailed yourself, and portal applications where the posting listed a recruiter address even though the form was submitted.
 
-Both run at the end of every daily cycle and whenever you click **Sync mail now** on the Settings page. Without Gmail connected neither happens, and the run log says so.
+- **Turns recruiter threads into applications.** If a recruiter mailed you a job description and you replied from Gmail, that thread becomes an application on its own (company and title read from the subject, or extracted by the model when the subject is vague), with a link back to the mail. It is then followed up like any other.
+- **Mines job-alert mails.** LinkedIn, Naukri, Shine, Indeed and Wellfound alert digests are not something to answer. Every job link in them is pulled into discovery on the next run, read on its portal, scored and applied like a search result. They never appear under "needs your reply".
+
+Both run at the end of every daily cycle and whenever you click **Sync mail now** on the Settings page (alert mining runs during the cycle, since it needs the browser). Without Gmail connected none of this happens, and the run log says so. Mail that does need your reply is listed on the Dashboard with an **Open in Gmail** button.
 
 ## 10. Run it
 

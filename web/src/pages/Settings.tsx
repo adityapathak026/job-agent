@@ -104,7 +104,7 @@ export default function Settings() {
         <Stack direction="row" spacing={1} alignItems="center">
           {gmail?.connected ? (<>
             <Typography variant="body2">Connected: <b>{gmail.account}</b>{gmail.last_sync && ` · last sync ${new Date(gmail.last_sync).toLocaleString()}`}</Typography>
-            <Button size="small" onClick={async () => { setMsg("Syncing mail…"); const r = await post("/api/gmail/triage"); setMsg(`Mail sync — inbox: ${JSON.stringify(r.inbox)} · sent mail: ${JSON.stringify(r.mail?.sent_sync)} · follow-ups: ${JSON.stringify(r.mail?.follow_ups)}`); load(); }}>Sync mail now</Button>
+            <Button size="small" onClick={async () => { setMsg("Syncing mail…"); const r = await post("/api/gmail/triage"); setMsg(r.inbox ? `Mail sync — inbox: ${JSON.stringify(r.inbox)} · sent mail: ${JSON.stringify(r.mail?.sent_sync ?? r.mail)} · follow-ups: ${JSON.stringify(r.mail?.follow_ups ?? "—")} · alerts mined: ${JSON.stringify(r.alerts ?? "—")}` : `Server is running an older build (restart ./run.sh). Raw: ${JSON.stringify(r)}`); load(); }}>Sync mail now</Button>
             {gmail.can_send ? <Chip size="small" color="success" label="can send" />
               : <Button size="small" onClick={async () => { const r = await post("/api/gmail/connect?send=true"); location.href = r.url; }}>Allow sending</Button>}
             <Button size="small" color="warning" onClick={() => post("/api/gmail/disconnect").then(load)}>Disconnect</Button>

@@ -21,11 +21,41 @@ from email.utils import getaddresses
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.identity import role_key
 from app.core.profile_schema import Profile
-from app.db.models import LIVE_STATUSES, Application, HumanTask, OAuthToken, OutboundEmail, Posting, utcnow
+from app.db.models import LIVE_STATUSES, REAPPLYABLE, Application, HumanTask, OAuthToken, OutboundEmail, Posting, utcnow
 from app.inbox import gmail_client, outbound
+from app.llm import prompts, router
 
 FOLLOWABLE = ("applied", "incomplete")
+JOBISH = re.compile(r"job|opportunit|position|role|opening|vacanc|hiring|interview|resume|\bcv\b|profile|developer|"
+                    r"engineer|requirement|application|applied|jd\b", re.I)
+ROLEISH = re.compile(r"developer|engineer|designer|manager|lead|architect|analyst|consultant|intern|specialist|sde|"
+                     r"frontend|front-end|backend|full.?stack|react|ui|ux|programmer|scientist|devops|qa|tester", re.I)
+SUBJECT_PATTERNS = [
+    # "Job Opportunity at Stewart Title (Frontend Developer)"
+    re.compile(r"(?:opportunity|opening|position|role|hiring|vacancy)\s+(?:at|with|@|for)\s+(?P<company>[^()\-–|:]+?)\s*\((?P<title>[^)]+)\)", re.I),
+    # "Frontend Developer at Acme" / "Application for Frontend Developer @ Acme"
+    re.compile(r"(?P<title>[^()\-–|:]+?)\s+(?:at|@|with)\s+(?P<company>[^()\-–|:]+)", re.I),
+    # "Frontend Developer - Acme" / "Frontend Developer | Acme"
+    re.compile(r"(?P<title>[^()\-–|:]+?)\s*[-–|]\s*(?P<company>[^()\-–|:]+)", re.I),
+]
+TITLE_PREFIX = re.compile(r"^\s*(application|applying|apply|applied|regarding|re|ref|interest(ed)?|candidature|cv|resume)\s*(for|in|:|-)?\s*(the\s+)?", re.I)
+
+
+def parse_subject(subject: str) -> tuple[str, str]:
+    """(company, title) from a recruiter-thread subject, or ('', '') when not confident."""
+    s = re.sub(r"^\s*((re|fw|fwd)\s*:\s*)+", "", subject or "", flags=re.I)
+    s = re.sub(r"^.*?::\s*", "", s)  # "As Discussed :: Job Opportunity …"
+    for pat in SUBJECT_PATTERNS:
+        m = pat.search(s)
+        if not m:
+            continue
+        company = m.group("company").strip(" .,")
+        title = TITLE_PREFIX.sub("", m.group("title")).strip(" .,")
+        if ROLEISH.search(title) and 2 <= len(company) <= 60 and 3 <= len(title) <= 80 and not ROLEISH.search(company.split()[0]):
+            return company, title
+    return "", ""
 
 
 def parse_addresses(header: str) -> list[str]:
@@ -58,6 +88,59 @@ def match_sent_mail(mail: dict, addr_index: dict[str, list], apps: list) -> obje
     return None
 
 
+def gmail_link(account: str, message_id: str) -> str:
+    return f"https://mail.google.com/mail/?authuser={account}#all/{message_id}"
+
+
+async def application_from_mail(db: Session, user_id: int, tok: OAuthToken, my_email: str, m: dict, to: str):
+    """A recruiter conversation the pipeline never saw (e.g. a JD mailed to the user, who
+    replied with interest) becomes an application in its own right."""
+    subject, body = m.get("subject", ""), m.get("body", "")
+    if not JOBISH.search(f"{subject} {body[:600]}"):
+        return None
+    company, title = parse_subject(subject)
+    inbound = None
+    if m.get("thread_id"):
+        try:
+            inbound = await gmail_client.thread_inbound(tok, m["thread_id"], my_email)
+        except Exception:
+            inbound = None
+    if not (company and title):
+        try:
+            res = await router.complete(prompts.load("thread_extract").format(
+                to=to, subject=subject, body=body[:1500], inbound=((inbound or {}).get("body") or "")[:1500]),
+                want_json=True, max_tokens=300, temperature=0.0)
+            d = res.data if isinstance(res.data, dict) else {}
+            if not d.get("is_job_conversation") or float(d.get("confidence") or 0) < 0.6:
+                return None
+            company = company or str(d.get("company") or "").strip()
+            title = title or str(d.get("title") or "").strip()
+        except router.LLMUnavailable:
+            return None
+    if not company or not title:
+        return None
+    rk = role_key(company, title)
+    existing = db.scalar(select(Application).join(Posting).where(Application.user_id == user_id, Posting.role_key == rk,
+                                                                 Application.status.notin_(REAPPLYABLE)))
+    if existing:
+        return existing
+    key = f"email:{m.get('thread_id') or m['id']}"
+    link = gmail_link(my_email, m["id"])
+    posting = Posting(user_id=user_id, source="email", external_id=m.get("thread_id", ""), url=link, url_key=key, role_key=rk,
+                      company=company[:255], title=title[:255], description=((inbound or {}).get("body") or body)[:12000],
+                      contact_emails=[to], raw={"recruiter": (inbound or {}).get("from", ""), "subject": subject})
+    db.add(posting)
+    db.flush()
+    app = Application(user_id=user_id, posting_id=posting.id, status="discovered",
+                      history=[{"at": utcnow().isoformat(timespec="seconds"), "status": "discovered", "note": "from your Gmail"}])
+    db.add(app)
+    db.flush()
+    app.applied_at = m.get("sent_at")
+    app.submission = {"channel": "email_manual", "url": link, "mode": "manual", "outcome": "applied", "verdict": "confirmed",
+                      "reason": f"you e-mailed {to}", "at": (m.get("sent_at") or utcnow()).isoformat(timespec="seconds")}
+    return app
+
+
 def _task(db: Session, user_id: int, title: str, payload: dict, app_id: int) -> None:
     if db.scalar(select(HumanTask).where(HumanTask.user_id == user_id, HumanTask.title == title, HumanTask.resolved.is_(False))):
         return
@@ -79,16 +162,24 @@ async def sync_sent(db: Session, user_id: int, tok: OAuthToken, rlog) -> dict:
             addr_index.setdefault(o.to_addr.lower(), []).append(by_id[o.application_id])
     known = {o.message_id for o in outs if o.message_id} | {o.rfc_message_id for o in outs if o.rfc_message_id}
     mails = await gmail_client.fetch_sent(tok, days=30, known_ids=known)
-    matched = 0
+    my_email = tok.account_email or ""
+    matched = created = looked = 0
     for m in mails:
         if m.get("rfc_id") and m["rfc_id"] in known:
             continue  # one of our own sends, seen under its RFC id
-        app = match_sent_mail(m, addr_index, apps)
-        if not app:
-            continue
         tos = parse_addresses(m.get("to", ""))
         to = next((t for t in tos if t in addr_index), tos[0] if tos else "")
-        if not to:
+        if not to or (my_email and to == my_email.lower()):
+            continue
+        app = match_sent_mail(m, addr_index, apps)
+        if not app and looked < 15:
+            looked += 1
+            app = await application_from_mail(db, user_id, tok, my_email, m, to)
+            if app:
+                created += 1
+                apps.insert(0, app)
+                addr_index.setdefault(to, []).insert(0, app)
+        if not app:
             continue
         rec = OutboundEmail(user_id=user_id, application_id=app.id, to_addr=to, subject=m.get("subject", "")[:500],
                             body=m.get("body", ""), kind="manual", status="sent", message_id=m["id"],
@@ -111,8 +202,8 @@ async def sync_sent(db: Session, user_id: int, tok: OAuthToken, rlog) -> dict:
                                                               "status": "sent", "outbound_id": rec.id,
                                                               "at": (m.get("sent_at") or utcnow()).isoformat(timespec="seconds")}}
         matched += 1
-    rlog(f"sent-mail sync: {len(mails)} new sent mails scanned, {matched} matched to applications")
-    return {"scanned": len(mails), "matched": matched}
+    rlog(f"sent-mail sync: {len(mails)} new sent mails scanned, {matched} matched to applications ({created} new from recruiter threads)")
+    return {"scanned": len(mails), "matched": matched, "new_applications": created}
 
 
 async def run_followups(db: Session, user_id: int, prof: Profile, facts: list[tuple[str, str]], mode: str,
@@ -146,7 +237,8 @@ async def run_followups(db: Session, user_id: int, prof: Profile, facts: list[tu
         counts["due"] += 1
         days_since = max((now - last_touch.replace(tzinfo=last_touch.tzinfo or timezone.utc)).days, 1)
         try:
-            replied = await gmail_client.recruiter_replied(tok, my_email, to, thread_id, days_since + 1)
+            replied = await gmail_client.recruiter_replied(tok, my_email, to, thread_id,
+                                                           last_touch.replace(tzinfo=last_touch.tzinfo or timezone.utc))
         except Exception as e:
             rlog(f"#{app.id} follow-up: could not check Gmail for a reply ({type(e).__name__}); not sending")
             continue
@@ -192,6 +284,10 @@ async def mail_cycle(db: Session, user_id: int, prof: Profile, facts: list[tuple
         rlog("follow-ups: Gmail not connected — your own recruiter mail is not tracked and no follow-ups are sent")
         return {"skipped": "gmail not connected"}
     out: dict = {}
+    from app.inbox.alerts import reconcile_old_alerts
+    fixed = reconcile_old_alerts(db, user_id)
+    if fixed:
+        rlog(f"{fixed} old job-alert mails un-flagged as needing a reply")
     try:
         out["sent_sync"] = await sync_sent(db, user_id, tok, rlog)
     except Exception as e:

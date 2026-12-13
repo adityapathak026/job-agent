@@ -55,7 +55,8 @@ async def classify_and_store(db: Session, user_id: int, m: dict, apps: list[Appl
         ev.confidence = 0.3
     aid = d.get("application_id")
     ev.application_id = aid if isinstance(aid, int) and any(a.id == aid for a in apps) and ev.confidence >= 0.6 else None
-    ev.needs_reply = bool(d.get("needs_reply")) or bucket in ("interview", "offer")
+    ev.needs_reply = (bool(d.get("needs_reply")) or bucket in ("interview", "offer")) and \
+        bucket not in ("alert", "acknowledgement", "unrelated")
     ev.summary = str(d.get("summary") or "")[:300]
     db.add(ev)
     return ev
