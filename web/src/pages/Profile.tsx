@@ -82,8 +82,30 @@ export default function ProfilePage() {
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
           <Button variant="outlined" component="label" disabled={busy} startIcon={<UploadFileRoundedIcon />}>{busy ? "Reading…" : "Upload PDF / DOCX"}<input hidden type="file" accept=".pdf,.docx,.txt" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></Button>
           {busy && <LinearProgress sx={{ width: 160 }} />}
-          {resumes.map((r) => <Chip key={r.id} label={`${r.filename}${r.is_primary ? " · primary" : ""}${r.chars < 200 ? " · no text" : ""}`} color={r.is_primary ? "primary" : "default"}
-            onClick={() => post(`/api/resumes/${r.id}/primary`).then(load)} onDelete={() => del(`/api/resumes/${r.id}`).then(load)} />)}
+        </Stack>
+        <Stack spacing={1} sx={{ mt: 2 }}>
+          {resumes.filter((r) => !r.tailored_for).map((r) => (
+            <Stack key={r.id} direction={{ xs: "column", md: "row" }} spacing={1} alignItems={{ md: "center" }} sx={{ p: 1.25, border: `1px solid ${tokens.line}`, borderRadius: 2 }}>
+              <Chip label={`${r.filename}${r.is_primary ? " · primary" : ""}${r.chars < 200 ? " · no text" : ""}`} color={r.is_primary ? "primary" : "default"}
+                onClick={() => post(`/api/resumes/${r.id}/primary`).then(load)} onDelete={() => del(`/api/resumes/${r.id}`).then(load)} />
+              <TextField fullWidth size="small" label="Strongest for (keywords)" placeholder="e.g. react, typescript, frontend" defaultValue={r.focus || ""}
+                helperText="Used to pick this version for matching postings" onBlur={(e) => e.target.value !== (r.focus || "") && api(`/api/resumes/${r.id}`, { method: "PATCH", body: JSON.stringify({ focus: e.target.value }) }).then(() => toast("Focus saved")).then(load)} />
+            </Stack>
+          ))}
+          {resumes.some((r) => r.tailored_for) && (
+            <Box sx={{ mt: 1 }}>
+              <Typography variant="caption">Tailored versions generated for specific postings (also in each application's panel)</Typography>
+              <Stack spacing={0.5} sx={{ mt: 0.5 }}>
+                {resumes.filter((r) => r.tailored_for).map((r) => (
+                  <Stack key={r.id} direction="row" spacing={1} alignItems="center">
+                    <Typography variant="body2" sx={{ flex: 1 }} noWrap>{r.filename}{r.tailoring?.changes?.length ? ` · ${r.tailoring.changes.length} changes` : ""}</Typography>
+                    <Button size="small" onClick={async () => { const res = await fetch(`/api/resumes/${r.id}/download`, { headers: { Authorization: `Bearer ${localStorage.getItem("job-agent-token")}` } }); window.open(URL.createObjectURL(await res.blob())); }}>Open PDF</Button>
+                    <Button size="small" color="warning" onClick={() => del(`/api/resumes/${r.id}`).then(load)}>Delete</Button>
+                  </Stack>
+                ))}
+              </Stack>
+            </Box>
+          )}
         </Stack>
       </Panel>
 

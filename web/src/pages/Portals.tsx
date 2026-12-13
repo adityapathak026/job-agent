@@ -14,6 +14,7 @@ import { Dot, PageHeader, Panel, SkeletonRows, TimeAgo, sourceLabel } from "../c
 
 const STATUS: Record<string, { label: string; color: string }> = {
   connected: { label: "Connected", color: tokens.signal }, expired: { label: "Session expired", color: tokens.amber }, never: { label: "Not connected", color: tokens.ink3 },
+  paused: { label: "Paused by stop-loss", color: tokens.rose },
 };
 
 export default function Portals() {
@@ -97,8 +98,10 @@ export default function Portals() {
                     </Box>
                     {p.custom && <Chip size="small" variant="outlined" label="custom" />}
                   </Stack>
+                  {p.status === "paused" && <Typography variant="caption" sx={{ display: "block", mt: 1, color: tokens.rose }}>{p.note}. Check the account in your own browser first.</Typography>}
                   <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 2 }}>
-                    {p.needs_login && <Button size="small" variant={p.status === "connected" ? "outlined" : "contained"} disabled={busy === p.portal} onClick={() => connect(p.portal)}>{p.status === "connected" ? "Re-login" : "Log in"}</Button>}
+                    {p.status === "paused" && <Button size="small" variant="contained" color="error" disabled={busy === p.portal} onClick={async () => { setBusy(p.portal); try { await post(`/api/portals/${p.portal}/resume`); toast(`${sourceLabel(p.portal)} resumed`); load(); refresh(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); } }}>Resume</Button>}
+                    {p.needs_login && p.status !== "paused" && <Button size="small" variant={p.status === "connected" ? "outlined" : "contained"} disabled={busy === p.portal} onClick={() => connect(p.portal)}>{p.status === "connected" ? "Re-login" : "Log in"}</Button>}
                     <Button size="small" disabled={busy === p.portal} onClick={() => check(p.portal)}>{busy === p.portal ? "Checking…" : "Check"}</Button>
                     <Box sx={{ flex: 1 }} />
                     {p.custom && <Tooltip title="Remove this portal"><IconButton size="small" onClick={() => removePortal(p)}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Tooltip>}
