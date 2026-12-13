@@ -14,7 +14,7 @@ import mimetypes
 import smtplib
 from dataclasses import asdict, dataclass, field
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid
+from email.utils import formataddr, formatdate, make_msgid
 from pathlib import Path
 
 from sqlalchemy import select
@@ -184,6 +184,7 @@ def build_message(sender: Sender, to_addr: str, subject: str, body: str, resume_
     msg["To"] = to_addr
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid()
+    msg["Date"] = formatdate(localtime=True)
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
         msg["References"] = in_reply_to

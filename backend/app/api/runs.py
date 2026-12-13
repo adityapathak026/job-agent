@@ -181,7 +181,8 @@ def _approve(db: Session, user: User, t: HumanTask, app: Application) -> dict:
         ok = outbound.deliver(rec, cfg, resume.path if resume else None)
     else:
         ok, rec.status, rec.error = False, "failed", "no e-mail account configured"
-    app.move("applied" if ok else app.status, f"e-mailed application to {rec.to_addr}" if ok else f"e-mail failed: {rec.error}")
+    what = {"follow_up": "follow-up", "manual": "e-mail"}.get(rec.kind or "application", "application")
+    app.move("applied" if ok else app.status, f"e-mailed {what} to {rec.to_addr}" if ok else f"e-mail failed: {rec.error}")
     app.submission = {**(app.submission or {}), "email": {**((app.submission or {}).get("email") or {}),
                                                          "status": rec.status, "error": rec.error}}
     return {"approve": True, "sent": ok, "error": rec.error}
