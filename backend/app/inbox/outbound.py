@@ -234,27 +234,37 @@ def deliver(rec: OutboundEmail, sender: Sender, resume_path: str | None) -> bool
         return False
 
 
-def follow_up_template(prof: Profile, company: str, title: str, original_subject: str, days_since: int) -> tuple[str, str]:
-    """Deterministic follow-up from profile facts only."""
+def follow_up_template(prof: Profile, company: str, title: str, original_subject: str, days_since: int,
+                       last_date: str = "", last_message: str = "") -> tuple[str, str]:
+    """Deterministic follow-up from profile facts only. Refers to the previous mail when there was one."""
     i = prof.identity
     subject = f"Re: {original_subject}" if original_subject and not original_subject.lower().startswith("re:") \
         else (original_subject or f"Following up: {title} — {i.full_name}".strip(" —"))
     when = "a couple of days ago" if days_since <= 3 else f"{days_since} days ago"
-    lines = ["Hello,", "",
-             f"I applied for the {title} role" + (f" at {company}" if company else "") + f" {when} and wanted to check whether it is still open and if there is anything else you need from me.",
+    if last_message:
+        opener = (f"I wrote to you on {last_date} about the {title} role" + (f" at {company}" if company else "") +
+                  " and have not heard back yet. Could you let me know the next steps, or whether the role is still open?")
+    else:
+        opener = (f"I applied for the {title} role" + (f" at {company}" if company else "") +
+                  f" {when} and wanted to check whether it is still open and if there is anything else you need from me.")
+    lines = ["Hello,", "", opener,
              "I remain very interested and am available for a conversation at your convenience.", "",
              "Thank you,", i.full_name, " · ".join(x for x in (i.phone, i.email) if x)]
     return subject, "\n".join(lines)
 
 
 async def draft_follow_up(prof: Profile, facts: list[tuple[str, str]], company: str, title: str,
-                          original_subject: str, days_since: int, recruiter: str = "") -> tuple[str, str, str]:
+                          original_subject: str, days_since: int, recruiter: str = "",
+                          last_message: str = "", last_date: str = "", inbound: str = "") -> tuple[str, str, str]:
+    """Grounded in the profile AND the actual thread, so the mail continues the conversation."""
     from app.core.answers import _grounding
     try:
-        res = await router.complete(prompts.load("email_follow_up").format(company=company, title=title, recruiter=recruiter or "(unknown)",
-                                    original_subject=original_subject or "(applied through the company's form)",
-                                    days=days_since), system=_grounding(prof, facts), want_json=True,
-                                    max_tokens=400, temperature=0.3)
+        res = await router.complete(prompts.load("email_follow_up").format(
+            company=company, title=title, recruiter=recruiter or "(unknown)",
+            original_subject=original_subject or "(applied through the company's form)", days=days_since,
+            last_date=last_date or "earlier", last_message=(last_message or "(none: the application went through a form)")[:1500],
+            inbound=(inbound or "")[:1500]), system=_grounding(prof, facts), want_json=True,
+            max_tokens=450, temperature=0.3)
         d = res.data if isinstance(res.data, dict) else {}
         subject, body = str(d.get("subject", "")).strip(), str(d.get("body", "")).strip()
         if original_subject:
@@ -263,7 +273,7 @@ async def draft_follow_up(prof: Profile, facts: list[tuple[str, str]], company: 
             return subject[:200], body[:2000], f"{res.provider}/{res.model}"
     except router.LLMUnavailable as e:
         log.warning("follow-up draft degraded: %s", e)
-    subject, body = follow_up_template(prof, company, title, original_subject, days_since)
+    subject, body = follow_up_template(prof, company, title, original_subject, days_since, last_date, last_message)
     return subject, body, "template"
 
 

@@ -1,11 +1,15 @@
-Write a short, courteous follow-up e-mail from the candidate to a recruiter. The candidate
-applied for the role below {days} days ago and has had no reply.
+Write a short, courteous follow-up e-mail from the candidate to a recruiter. It continues the
+exchange below: the candidate's last message went out {days} days ago ({last_date}) and has had
+no reply since.
 
 Rules
 - Open with "Hello <first name>," when a recruiter name is given, otherwise "Hello,".
-- 3-4 short sentences, first person. Ask whether the role is still open and whether anything
-  else is needed. Restate interest in one plain sentence. No new claims about experience.
-- Do not apologise, do not pressure, no "just checking in" filler, no bullet points.
+- Refer to what was actually exchanged: what the recruiter sent or asked, and what the candidate
+  said or asked last time (for example "the job description you shared", "the next steps I asked
+  about"). Do NOT say "I applied" unless the candidate's last message says they applied.
+- 3-4 short sentences, first person. Ask for the specific thing left open (next steps, a decision,
+  whether the role is still open). Restate interest in one plain sentence. No new claims about
+  experience, no apologies, no pressure, no "just checking in" filler, no bullet points.
 - Sign off with the candidate's name, phone and e-mail from the facts.
 - Subject: if an original subject is given, reuse it exactly; otherwise "Following up: <Title> — <Name>".
 
@@ -15,3 +19,9 @@ Company: {company}
 Title: {title}
 Recruiter: {recruiter}
 Original subject: {original_subject}
+
+RECRUITER'S EARLIER MESSAGE (may be empty)
+{inbound}
+
+CANDIDATE'S LAST MESSAGE ({last_date})
+{last_message}

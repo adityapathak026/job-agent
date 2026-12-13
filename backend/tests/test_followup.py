@@ -37,6 +37,8 @@ def test_follow_up_template_threads_on_original_subject():
     assert "a couple of days ago" in b and "Asha Rao" in b and "passionate" not in b.lower()
     s2, _ = outbound.follow_up_template(prof, "Acme", "Frontend Engineer", "", 5)
     assert s2 == "Following up: Frontend Engineer — Asha Rao"
+    _, b3 = outbound.follow_up_template(prof, "Acme", "Frontend Engineer", "Re: JD", 9, "03 Dec", "Thanks for the JD, what are the next steps?")
+    assert "I wrote to you on 03 Dec" in b3 and "applied" not in b3
 
 
 def test_follow_up_message_has_reply_headers_and_no_attachment(tmp_path):

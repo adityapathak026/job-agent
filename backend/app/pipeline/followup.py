@@ -249,8 +249,11 @@ async def run_followups(db: Session, user_id: int, prof: Profile, facts: list[tu
             rlog(f"#{app.id} follow-up: {to} already replied — nothing sent")
             continue
         recruiter = re.sub(r"\s*<.*", "", str((app.posting.raw or {}).get("recruiter") or "")).strip(' "')
+        last_msg = sent[-1].body if sent else ""
+        last_date = last_touch.strftime("%d %b") if last_touch else ""
+        inbound = app.posting.description if app.posting.source == "email" else ""
         subject, body, by = await outbound.draft_follow_up(prof, facts, app.posting.company, app.posting.title,
-                                                           orig_subject, days_since, recruiter)
+                                                           orig_subject, days_since, recruiter, last_msg, last_date, inbound)
         rec = OutboundEmail(user_id=user_id, application_id=app.id, to_addr=to, subject=subject, body=body,
                             kind="follow_up", thread_id=thread_id, in_reply_to=in_reply_to)
         db.add(rec)
