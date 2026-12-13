@@ -12,7 +12,8 @@ export default function Settings() {
   const [flags, setFlags] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [allowSend, setAllowSend] = useState(true);
-  const [msg, setMsg] = useState(location.search.includes("gmail=connected") ? "Gmail connected." : "");
+  const qs = new URLSearchParams(location.search);
+  const [msg, setMsg] = useState(qs.get("gmail") === "connected" ? "Gmail connected." : qs.get("gmail") === "error" ? `Gmail connection failed: ${qs.get("reason") || "unknown error"}` : "");
   const load = async () => {
     setP((await api("/api/profile")).profile); setGmail(await api("/api/gmail/status")); setMail(await api("/api/email/account"));
     setPortals(await api("/api/portals")); const m = await api("/api/auth/me"); setMe(m);

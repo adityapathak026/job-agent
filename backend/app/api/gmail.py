@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 import secrets
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import RedirectResponse
@@ -13,6 +15,7 @@ from app.db.session import SessionLocal, get_db
 from app.inbox import gmail_oauth
 from app.pipeline.track import triage_inbox
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/gmail", tags=["gmail"])
 _states: dict[str, tuple[int, list[str]]] = {}
 
@@ -36,13 +39,26 @@ def connect(send: bool = False, user: User = Depends(current_user)):
     return {"url": gmail_oauth.auth_url(state, scopes)}
 
 
+def _fail(reason: str) -> RedirectResponse:
+    log.error("gmail oauth callback failed: %s", reason)
+    return RedirectResponse(f"/settings?gmail=error&reason={quote(reason[:300])}")
+
+
 @router.get("/callback")
-def callback(code: str, state: str):
+def callback(state: str = "", code: str = "", error: str = ""):
+    """Google lands here. Every failure is shown on the Settings page, never a bare 500."""
+    if error:
+        _states.pop(state, None)
+        return _fail(f"Google returned {error}")
     entry = _states.pop(state, None)
     if entry is None:
-        raise HTTPException(400, "unknown state")
+        return _fail("login session expired or the server restarted mid-way; click Connect Gmail again")
     uid, scopes = entry
-    creds = gmail_oauth.exchange(code, state, scopes)
+    try:
+        creds = gmail_oauth.exchange(code, state, scopes)
+    except Exception as e:
+        log.exception("gmail token exchange failed")
+        return _fail(f"token exchange failed: {type(e).__name__}: {str(e)[:200]}")
     email = ""
     try:
         from googleapiclient.discovery import build
@@ -57,6 +73,9 @@ def callback(code: str, state: str):
         tok.account_email = email
         db.add(tok)
         db.commit()
+    except Exception as e:
+        log.exception("gmail token store failed")
+        return _fail(f"could not store the token: {type(e).__name__}: {str(e)[:200]}")
     finally:
         db.close()
     return RedirectResponse("/settings?gmail=connected")
