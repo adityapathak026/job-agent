@@ -187,6 +187,15 @@ Both run at the end of every daily cycle and whenever you click **Sync mail now*
 - **Stop-loss.** Two captchas in a day, three failures in a row, or an "unusual activity" / "access denied" page pauses that portal and tells you. Check the account in your own browser, then press Resume on Portals.
 - **Notifications.** A short e-mail after any run that needs you or moved a conversation, and a weekly digest on the evening you choose (Settings → Notifications, with Preview and Send now).
 
+## 9f. Data retention
+
+Records are kept for good: the duplicate check and the What's working panel need them. Files are the part that grows. **Settings → Data retention** has two numbers:
+
+- *Delete files of closed applications after N days* (default 90): screenshots, tailored PDFs and run logs of skipped, expired and rejected applications are removed; the records and their timelines stay. 0 keeps everything.
+- *Re-score skipped postings after N days* (default 0 = never): postings that were skipped only because of their score are put back for scoring against your current profile and threshold. Duplicates, already-applied and declined postings are never revisited.
+
+Both run at the end of every cycle.
+
 ## 10. Run it
 
 - **Right now:** on the **Dashboard** click **Run now**. Watch progress on **Runs**.

@@ -12,7 +12,7 @@ import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
 import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
 import BrightnessAutoRoundedIcon from "@mui/icons-material/BrightnessAutoRounded";
 
-const SECTIONS = [["appearance", "Appearance"], ["autonomy", "Autonomy"], ["resumes", "Résumés"], ["followups", "Follow-ups"], ["safety", "Account safety"], ["notifications", "Notifications"], ["portals", "Portals"], ["sending", "Sending e-mail"], ["gmail", "Gmail"]];
+const SECTIONS = [["appearance", "Appearance"], ["autonomy", "Autonomy"], ["resumes", "Résumés"], ["followups", "Follow-ups"], ["safety", "Account safety"], ["notifications", "Notifications"], ["retention", "Data retention"], ["portals", "Portals"], ["sending", "Sending e-mail"], ["gmail", "Gmail"]];
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 export default function Settings() {
@@ -137,6 +137,14 @@ export default function Settings() {
                 </Box>}
               </Stack>
               </Stack>
+            </Panel>
+
+            <Panel id="retention" title="Data retention" caption="Records are kept for good: the duplicate check and What's working depend on them. Files are the part that grows, and skipped postings can be given a second look.">
+              <Grid container spacing={2} alignItems="center">
+                <Grid item xs={12} md={4}><TextField fullWidth type="number" label="Delete files of closed applications after (days)" value={s.artifact_retention_days ?? 90} onChange={(e) => setS("artifact_retention_days", Number(e.target.value))} helperText="screenshots, tailored PDFs, run logs · 0 = keep forever" /></Grid>
+                <Grid item xs={12} md={4}><TextField fullWidth type="number" label="Re-score skipped postings after (days)" value={s.reconsider_skipped_days ?? 0} onChange={(e) => setS("reconsider_skipped_days", Number(e.target.value))} helperText="only ones skipped on score · 0 = never" /></Grid>
+                <Grid item xs={12} md={4}><Typography variant="caption">Both run at the end of each cycle. Re-scoring respects your current threshold and profile; duplicates, already-applied and declined postings are never revisited.</Typography></Grid>
+              </Grid>
             </Panel>
 
             <Panel id="portals" title="Portals to search" caption="Which boards each run searches. Log in on the Portals page; add your own boards there too.">

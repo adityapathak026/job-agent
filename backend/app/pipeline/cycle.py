@@ -27,7 +27,7 @@ from app.db.models import (REAPPLYABLE, Application, GlobalFlag, HumanTask, OAut
                            ProfileFact, Resume, Run, User, utcnow)
 from app.db.session import SessionLocal
 from app.inbox import alerts, outbound
-from app.pipeline import digest, followup, track
+from app.pipeline import digest, followup, housekeeping, track
 from app.portals.ats import boards
 from app.portals.ats.generic_form import apply_generic
 from app.portals.base import ApplyContext, ApplyResult, PostingData
@@ -309,6 +309,12 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             else:
                 kept.append(app)
         new_apps = kept
+        if prof.submission.reconsider_skipped_days > 0:
+            again = housekeeping.reconsider_skipped(db, user_id, prof.submission.reconsider_skipped_days)
+            if again:
+                rlog(f"{len(again)} postings skipped on score more than {prof.submission.reconsider_skipped_days} days ago are being re-scored")
+                new_apps = [*new_apps, *again]
+                counts["reconsidered"] = len(again)
         counts["new"] = len(new_apps)
         db.commit()
         # Alert links arrive as bare ids: read title, company and text on the portal before scoring.
@@ -485,6 +491,15 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             await digest.notify_after_run(db, user, counts, rlog)
         except Exception as e:
             rlog(f"notification failed: {type(e).__name__}: {str(e)[:160]}")
+        try:
+            pruned = housekeeping.prune_artifacts(db, user_id, prof.submission.artifact_retention_days)
+            if pruned.get("files") or pruned.get("tailored") or pruned.get("run_logs"):
+                rlog(f"retention: removed {pruned['files']} screenshots, {pruned['tailored']} tailored PDFs, {pruned['run_logs']} run logs "
+                     f"from {pruned['applications']} closed applications older than {prof.submission.artifact_retention_days} days")
+            counts["pruned"] = pruned
+        except Exception as e:
+            rlog(f"retention step failed: {type(e).__name__}: {str(e)[:160]}")
+        db.commit()
 
 
 async def common_page_text(page) -> str:

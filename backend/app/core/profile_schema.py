@@ -103,6 +103,9 @@ class Submission(BaseModel):
     notify_email: bool = True      # e-mail yourself when an interview invite lands or tasks need you
     digest_enabled: bool = True    # weekly summary e-mail
     digest_weekday: int = 6        # 0=Mon … 6=Sun
+    # Housekeeping. Records are kept forever (dedupe and insights need them); only files go.
+    artifact_retention_days: int = 90   # delete screenshots/tailored PDFs/run logs of closed applications after this; 0 = never
+    reconsider_skipped_days: int = 0    # re-score postings skipped on score after this many days; 0 = never
 
 
 class Profile(BaseModel):
