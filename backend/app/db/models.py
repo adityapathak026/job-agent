@@ -133,12 +133,13 @@ class Application(Base):
                                                  onupdate=utcnow)
     posting: Mapped[Posting] = relationship()
 
-    def move(self, status: str, note: str = "") -> bool:
-        """Advance status. Outcome statuses never go backwards; pipeline ones may be
-        re-entered (e.g. needs_human -> applying). Returns whether anything changed."""
+    def move(self, status: str, note: str = "", force: bool = False) -> bool:
+        """Advance status. For the agent and the inbox classifier, outcome statuses never go
+        backwards (a mis-read mail must not rewind an interview). A human correcting a
+        mistake passes force=True and may move anything anywhere. Returns whether changed."""
         if status == self.status and not note:
             return False
-        if self.status in ("screening", "interviewing", "offer", "rejected") and \
+        if not force and self.status in ("screening", "interviewing", "offer", "rejected") and \
                 STATUS_RANK.get(status, 0) < STATUS_RANK[self.status]:
             return False
         self.status = status

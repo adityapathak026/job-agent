@@ -58,18 +58,15 @@ def test_declining_an_email_task_keeps_the_application():
     assert t.resolved is True
 
 
-def test_manual_status_refuses_backward_outcome_moves():
-    from fastapi import HTTPException
+def test_manual_status_may_move_backwards_but_automation_may_not():
     from app.api.runs import StatusIn, set_status
     db, u, a = _db()
-    set_status(a.id, StatusIn(status="applied"), user=u, db=db)
     set_status(a.id, StatusIn(status="interviewing"), user=u, db=db)
     assert a.status == "interviewing"
-    try:
-        set_status(a.id, StatusIn(status="applied"), user=u, db=db)
-        assert False, "expected 409"
-    except HTTPException as e:
-        assert e.status_code == 409
+    # the inbox/agent path: a mis-classified mail cannot rewind an interview
+    assert a.move("applied", "inbox: acknowledgement") is False
     assert a.status == "interviewing"
-    set_status(a.id, StatusIn(status="offer"), user=u, db=db)
-    assert a.status == "offer"
+    # a human fixing a slip on the board: allowed, and recorded
+    set_status(a.id, StatusIn(status="applied", note="moved on the board"), user=u, db=db)
+    assert a.status == "applied"
+    assert a.history[-1]["note"].startswith("manual")

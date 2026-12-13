@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import admin_user, current_user
 from app.browser.session import BROWSER_LOCK
-from app.db.models import (Application, EmailEvent, GlobalFlag, HumanTask, OAuthToken, OutboundEmail, PortalSession,
-                           Posting, Resume, Run, User, utcnow)
+from app.db.models import (STATUSES, Application, EmailEvent, GlobalFlag, HumanTask, OAuthToken, OutboundEmail,
+                           PortalSession, Posting, Resume, Run, User, utcnow)
 from app.inbox import outbound
 from app.db.session import get_db
 from app.llm import router as llm_router
@@ -98,12 +98,10 @@ def set_status(aid: int, body: StatusIn, user: User = Depends(current_user), db:
     a = db.get(Application, aid)
     if not a or a.user_id != user.id:
         raise HTTPException(404)
-    before = a.status
-    moved = a.move(body.status, f"manual: {body.note}".strip(": "))
-    if not moved and before != body.status:
-        # Outcome statuses are one-way: once a recruiter has replied, the record cannot be
-        # rewound by dragging a card back. Say so instead of silently ignoring the request.
-        raise HTTPException(409, f"{before} cannot move back to {body.status}; outcome statuses only move forward")
+    if body.status not in STATUSES:
+        raise HTTPException(400, f"unknown status {body.status}")
+    # A person is correcting the record: any direction is allowed (the automated paths stay one-way).
+    a.move(body.status, f"manual: {body.note}".strip(": "), force=True)
     db.commit()
     return _ser_app(a)
 

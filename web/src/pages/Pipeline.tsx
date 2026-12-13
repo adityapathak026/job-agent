@@ -69,20 +69,25 @@ export default function Pipeline() {
   const countFor = (statuses: string[]) => statuses.length ? statuses.reduce((n, s) => n + (counts[s] || 0), 0) : (rows || []).length;
   const setFilter = (statuses: string[]) => { const n = new URLSearchParams(params); if (statuses.length) n.set("status", statuses.join(",")); else n.delete("status"); setParams(n, { replace: true }); };
   /** Drop handler: optimistic move, real status update, revert with the server's reason on refusal. */
-  const moveTo = async (id: number, col: typeof COLUMNS[number]) => {
+  const setStatus = async (id: number, next: string, prev: string, note: string, undoable: boolean) => {
     const r = (rows || []).find((x) => x.id === id);
-    if (!r || col.statuses.includes(r.status)) return;
-    const next = col.dropTo(r.status), prev = r.status;
     setRows((rs) => (rs || []).map((x) => (x.id === id ? { ...x, status: next } : x)));
     try {
-      const updated = await post(`/api/applications/${id}/status`, { status: next, note: "moved on the board" });
+      const updated = await post(`/api/applications/${id}/status`, { status: next, note });
       setRows((rs) => (rs || []).map((x) => (x.id === id ? updated : x)));
-      toast(`${r.posting.company || "Posting"} → ${statusMeta(next).label}`);
+      toast(`${r?.posting.company || "Posting"} → ${statusMeta(next).label}`, "success",
+        undoable ? { label: "Undo", onClick: () => setStatus(id, prev, next, "undo of board move", false) } : undefined);
       refresh();
     } catch (e: any) {
       setRows((rs) => (rs || []).map((x) => (x.id === id ? { ...x, status: prev } : x)));
       toast(e.message, "error");
     }
+  };
+  /** Drop handler: optimistic move, real status update, one-click Undo in the toast. */
+  const moveTo = (id: number, col: typeof COLUMNS[number]) => {
+    const r = (rows || []).find((x) => x.id === id);
+    if (!r || col.statuses.includes(r.status)) return;
+    setStatus(id, col.dropTo(r.status), r.status, "moved on the board", true);
   };
   const onChanged = async () => { await load(); refresh(); if (sel) { const fresh = (await api(`/api/applications?limit=1000`)).find((x: any) => x.id === sel.id); setSel(fresh || null); } };
 
@@ -109,7 +114,7 @@ export default function Pipeline() {
 
   return (
     <Stack spacing={2.5}>
-      <PageHeader title="Pipeline" subtitle={view === "board" ? "Drag a card to another column to change its status by hand. Outcome stages only move forward. Click a card for the full audit trail." : "Every posting the agent has seen, from discovery to outcome. Click any row for the full audit trail and actions."}
+      <PageHeader title="Pipeline" subtitle={view === "board" ? "Drag a card to another column to change its status by hand; every move has an Undo. Click a card for the full audit trail." : "Every posting the agent has seen, from discovery to outcome. Click any row for the full audit trail and actions."}
         actions={<ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v) => v && setView(v)}>
           <ToggleButton value="table" aria-label="table view"><Tooltip title="Table"><TableRowsRoundedIcon fontSize="small" /></Tooltip></ToggleButton>
           <ToggleButton value="board" aria-label="board view"><Tooltip title="Board"><ViewKanbanRoundedIcon fontSize="small" /></Tooltip></ToggleButton>
