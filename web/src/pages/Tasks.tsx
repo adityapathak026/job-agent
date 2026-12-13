@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Box, Button, Chip, Collapse, Link, MenuItem, Select, Stack, TextField, Tooltip, Typography } from "@mui/material";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import TaskAltRoundedIcon from "@mui/icons-material/TaskAltRounded";
 import DoneAllRoundedIcon from "@mui/icons-material/DoneAllRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
@@ -23,6 +23,9 @@ export default function Tasks() {
   const nav = useNavigate();
   const toast = useToast();
   const { tasks, refresh, loading } = useApp();
+  const [params] = useSearchParams();
+  const focus = Number(params.get("focus") || 0);
+  useEffect(() => { if (focus) setTimeout(() => document.getElementById(`task-${focus}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 150); }, [focus, tasks.length]);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<number | "all" | null>(null);
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
@@ -71,7 +74,7 @@ export default function Tasks() {
                 const manual = t.title.toLowerCase().includes("manual");
                 const open = expanded[t.id] ?? (g.items.length <= 3);
                 return (
-                  <Box key={t.id} sx={{ bgcolor: tokens.surface, border: `1px solid ${tokens.line}`, borderLeft: `3px solid ${k.color}`, borderRadius: 2, p: 2, animation: `rise .3s ease ${Math.min(i, 8) * 40}ms both` }}>
+                  <Box key={t.id} id={`task-${t.id}`} sx={{ bgcolor: tokens.surface, border: `1px solid ${focus === t.id ? k.color : tokens.line}`, borderLeft: `3px solid ${k.color}`, borderRadius: 2, p: 2, animation: `rise .3s ease ${Math.min(i, 8) * 40}ms both`, boxShadow: focus === t.id ? `0 0 0 3px ${k.soft}` : "none" }}>
                     <Stack direction="row" spacing={1.5} alignItems="flex-start">
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>

@@ -27,6 +27,7 @@ from app.db.models import (REAPPLYABLE, Application, GlobalFlag, HumanTask, OAut
                            ProfileFact, Resume, Run, User, utcnow)
 from app.db.session import SessionLocal
 from app.inbox import alerts, outbound
+from app.notify import telegram
 from app.pipeline import digest, followup, housekeeping, track
 from app.portals.ats import boards
 from app.portals.ats.generic_form import apply_generic
@@ -491,6 +492,13 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             await digest.notify_after_run(db, user, counts, rlog)
         except Exception as e:
             rlog(f"notification failed: {type(e).__name__}: {str(e)[:160]}")
+        try:
+            pushed = await telegram.notify_pending_tasks(db, user)
+            if pushed:
+                rlog(f"telegram: {pushed} task(s) pushed to your phone")
+            await telegram.notify_run_summary(db, user, _report(counts, rlog))
+        except Exception as e:
+            rlog(f"telegram failed: {type(e).__name__}: {str(e)[:160]}")
         try:
             pruned = housekeeping.prune_artifacts(db, user_id, prof.submission.artifact_retention_days)
             if pruned.get("files") or pruned.get("tailored") or pruned.get("run_logs"):

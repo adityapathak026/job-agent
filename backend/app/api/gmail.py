@@ -105,4 +105,9 @@ async def triage(user: User = Depends(current_user), db: Session = Depends(get_d
     facts = [(r.pattern, r.answer) for r in db.scalars(select(ProfileFact).where(ProfileFact.user_id == user.id)).all()]
     out["mail"] = await mail_cycle(db, user.id, prof, facts, prof.submission.mode, lines.append)
     db.commit()
+    from app.notify import telegram
+    try:
+        out["telegram_pushed"] = await telegram.notify_pending_tasks(db, user)
+    except Exception:
+        pass
     return out

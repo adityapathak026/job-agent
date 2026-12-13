@@ -9,5 +9,7 @@ export ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-$(security find-generic-password 
 # Gmail OAuth client secret (the client ID is not secret and lives in .env).
 export GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-$(security find-generic-password -a google -s google-oauth-client-secret -w 2>/dev/null || true)}"
 [ -z "$GOOGLE_CLIENT_SECRET" ] && unset GOOGLE_CLIENT_SECRET
+export TELEGRAM_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-$(security find-generic-password -a telegram -s telegram-bot-token -w 2>/dev/null || true)}"
+[ -z "$TELEGRAM_BOT_TOKEN" ] && unset TELEGRAM_BOT_TOKEN
 export PYTHONPATH=backend
 exec .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" "$@"

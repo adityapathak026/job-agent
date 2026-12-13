@@ -12,7 +12,7 @@ import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
 import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
 import BrightnessAutoRoundedIcon from "@mui/icons-material/BrightnessAutoRounded";
 
-const SECTIONS = [["appearance", "Appearance"], ["autonomy", "Autonomy"], ["resumes", "Résumés"], ["followups", "Follow-ups"], ["safety", "Account safety"], ["notifications", "Notifications"], ["retention", "Data retention"], ["portals", "Portals"], ["sending", "Sending e-mail"], ["gmail", "Gmail"]];
+const SECTIONS = [["appearance", "Appearance"], ["autonomy", "Autonomy"], ["resumes", "Résumés"], ["followups", "Follow-ups"], ["safety", "Account safety"], ["notifications", "Notifications"], ["telegram", "Telegram"], ["retention", "Data retention"], ["portals", "Portals"], ["sending", "Sending e-mail"], ["gmail", "Gmail"]];
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 export default function Settings() {
@@ -31,12 +31,14 @@ export default function Settings() {
   const [allowSend, setAllowSend] = useState(true);
   const [allowCal, setAllowCal] = useState(true);
   const [preview, setPreview] = useState("");
+  const [tg, setTg] = useState<any>(null);
+  const [tgLink, setTgLink] = useState<any>(null);
   const [showSmtp, setShowSmtp] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const qs = new URLSearchParams(location.search);
   const load = async () => {
     const prof = (await api("/api/profile")).profile; setP(prof); setSaved(JSON.stringify(prof.submission));
-    setGmail(await api("/api/gmail/status")); setMail(await api("/api/email/account")); setPortals(await api("/api/portals"));
+    setGmail(await api("/api/gmail/status")); setMail(await api("/api/email/account")); setPortals(await api("/api/portals")); setTg(await api("/api/telegram/status").catch(() => null));
     const m = await api("/api/auth/me"); setMe(m); if (m.is_admin) setFlags(await api("/api/admin/flags").catch(() => null));
   };
   useEffect(() => {
@@ -137,6 +139,35 @@ export default function Settings() {
                 </Box>}
               </Stack>
               </Stack>
+            </Panel>
+
+            <Panel id="telegram" title="Telegram" caption="Approvals, questions and logins on your phone, with Approve / Skip buttons and a link straight to the card. One bot serves this server; you link your own chat, and the bot only acts on chats that are linked.">
+              {!tg?.configured && <Alert severity="info">The server has no Telegram bot yet. Whoever runs it creates one with @BotFather and sets TELEGRAM_BOT_TOKEN (see SETUP.md); then everyone can connect here.</Alert>}
+              {tg?.configured && tg.linked && (
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Dot color={tokens.signal} /><Typography variant="body2">Linked{tg.username ? <> as <b>@{tg.username}</b></> : ""} to <b>@{tg.bot}</b></Typography>
+                  <Button size="small" variant="outlined" onClick={async () => { try { const r = await post("/api/telegram/test"); toast(`Test message sent${r.pending_pushed ? `, plus ${r.pending_pushed} pending task(s)` : ""}`); } catch (e: any) { toast(e.message, "error"); } }}>Send test</Button>
+                  <Box sx={{ flex: 1 }} />
+                  <Button size="small" color="warning" onClick={() => post("/api/telegram/unlink").then(() => { toast("Telegram disconnected"); load(); })}>Disconnect</Button>
+                </Stack>
+              )}
+              {tg?.configured && !tg.linked && (
+                <Stack spacing={1.5}>
+                  {!tgLink ? (
+                    <Box><Button variant="contained" onClick={async () => { try { setTgLink(await post("/api/telegram/link")); } catch (e: any) { toast(e.message, "error"); } }}>Connect Telegram</Button></Box>
+                  ) : (
+                    <Alert severity="info" action={<Button size="small" onClick={load}>I pressed Start</Button>}>
+                      Open <a href={tgLink.url} target="_blank" rel="noreferrer"><b>{tgLink.url}</b></a> on your phone or desktop Telegram and press <b>Start</b>. The code expires in {tgLink.expires_in_minutes} minutes. If the link does not open, send <code>/start {tgLink.code}</code> to @{tgLink.bot}.
+                    </Alert>
+                  )}
+                </Stack>
+              )}
+              {tg?.configured && (
+                <Stack spacing={0.5} sx={{ mt: 1.5 }}>
+                  <FormControlLabel control={<Switch checked={s.telegram_tasks !== false} onChange={(e) => setS("telegram_tasks", e.target.checked)} />} label={<Opt label="Push things that need me" hint="Approvals with buttons, questions you can answer by replying, logins and captchas." />} />
+                  <FormControlLabel control={<Switch checked={!!s.telegram_run_summary} onChange={(e) => setS("telegram_run_summary", e.target.checked)} />} label={<Opt label="Also a short summary after every run" hint="Off by default to keep the chat quiet." />} />
+                </Stack>
+              )}
             </Panel>
 
             <Panel id="retention" title="Data retention" caption="Records are kept for good: the duplicate check and What's working depend on them. Files are the part that grows, and skipped postings can be given a second look.">

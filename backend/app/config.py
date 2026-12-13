@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     base_url: str = "http://localhost:8000"
 
+    # Telegram bot for approvals on the phone (one bot per instance; each user links their own chat)
+    telegram_bot_token: str = ""
+
     # Outbound run reports (optional)
     smtp_host: str = ""
     smtp_port: int = 587

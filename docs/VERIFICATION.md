@@ -46,6 +46,7 @@ extraction, screening-answer resolution, inbox rule buckets and matching, scorin
 | Live: similarity duplicate skip, brief generation, interview slot → Calendar, stop-loss pause, digest send | Suspected — no qualifying event occurred in run #6 |
 | Found in run #6 and fixed: alert postings took company from the page <title> (city instead of company for Naukri `/jd/` pages); adapters now read title/company from the page header and correct it again at apply time. Hirist alert links (path-encoded redirects) were not recognised; now unwrapped, and hirist/instahyre/foundit/cutshort/iimjobs/glassdoor postings enter the funnel via the generic filler | Fixed in code; live confirmation pending next run |
 | Career-page forms asked for First Name as a human question; the generic filler now answers name/e-mail/phone/notice and learned facts from the profile before asking the model | Fixed in code (unit test); DAZN application re-queued |
+| Telegram bot: link codes (expiry, one chat per account), task message formatting per kind with HTML escaping, button callbacks → the same resolve path as the dashboard, long-poll offset persistence | Confirmed by unit tests; live link + button tap pending a bot token on the dev box |
 | Docker build + run | Confirmed 2026-12-13: `docker compose build` succeeds after fixing the dashboard copy path; container serves `/` (200) and `/api/auth/register` (200) |
 
 ## Browser

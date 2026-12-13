@@ -106,6 +106,8 @@ class Submission(BaseModel):
     # Housekeeping. Records are kept forever (dedupe and insights need them); only files go.
     artifact_retention_days: int = 90   # delete screenshots/tailored PDFs/run logs of closed applications after this; 0 = never
     reconsider_skipped_days: int = 0    # re-score postings skipped on score after this many days; 0 = never
+    telegram_tasks: bool = True         # push approvals/questions/logins to the linked Telegram chat
+    telegram_run_summary: bool = False  # also a one-line summary after every run
 
 
 class Profile(BaseModel):

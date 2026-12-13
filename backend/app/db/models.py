@@ -37,6 +37,10 @@ class User(Base):
     paused: Mapped[bool] = mapped_column(Boolean, default=False)
     pause_reason: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(32), default="")
+    telegram_username: Mapped[str | None] = mapped_column(String(64), default="")
+    telegram_link_code: Mapped[str | None] = mapped_column(String(32), default="")
+    telegram_link_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     profile: Mapped["Profile"] = relationship(back_populates="user", uselist=False,
                                               cascade="all, delete-orphan")
@@ -170,6 +174,7 @@ class HumanTask(Base):
     resolution: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # pushed to the phone
 
 
 class Run(Base):
@@ -247,6 +252,17 @@ class OutboundEmail(Base):
     message_id: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ChatMessage(Base):
+    """A Telegram message the bot sent about a task, so a reply or button tap can be routed back."""
+    __tablename__ = "chat_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    chat_id: Mapped[str] = mapped_column(String(32), index=True)
+    message_id: Mapped[int] = mapped_column(Integer)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("human_tasks.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class GlobalFlag(Base):

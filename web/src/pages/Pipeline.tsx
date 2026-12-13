@@ -48,7 +48,7 @@ export default function Pipeline() {
   const statusParam = params.get("status") || "";
   const filter = FILTERS.find((f) => f.statuses.join(",") === statusParam) || (statusParam ? { key: "custom", label: statusParam.split(",").map((s) => statusMeta(s).label).join(" + "), statuses: statusParam.split(",") } : FILTERS[0]);
 
-  const load = async () => { setRows(await api("/api/applications?limit=1000")); };
+  const load = async () => { const rs = await api("/api/applications?limit=1000"); setRows(rs); const open = Number(params.get("open") || 0); if (open && !sel) { const r = rs.find((x: any) => x.id === open); if (r) setSel(r); } };
   useEffect(() => { load(); }, []);
   useEffect(() => { localStorage.setItem("pipeline-view", view); }, [view]);
 

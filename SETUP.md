@@ -187,7 +187,21 @@ Both run at the end of every daily cycle and whenever you click **Sync mail now*
 - **Stop-loss.** Two captchas in a day, three failures in a row, or an "unusual activity" / "access denied" page pauses that portal and tells you. Check the account in your own browser, then press Resume on Portals.
 - **Notifications.** A short e-mail after any run that needs you or moved a conversation, and a weekly digest on the evening you choose (Settings → Notifications, with Preview and Send now).
 
-## 9f. Data retention
+## 9f. Telegram: approve from your phone (optional)
+
+One bot per server; every user links their own chat.
+
+**Once, by whoever runs the server:**
+1. In Telegram open **@BotFather**, send `/newbot`, pick a name and a username ending in `bot`. Copy the token.
+2. Put it in `.env` as `TELEGRAM_BOT_TOKEN=…` (Docker) or, on a Mac using `run.sh`, store it in Keychain:
+   `security add-generic-password -a telegram -s telegram-bot-token -w 'PASTE_TOKEN' -U`
+3. Restart. The server starts long-polling the bot; no public URL or webhook is needed.
+
+**Each user:** Settings → Telegram → **Connect Telegram**, open the link it shows (or send `/start <code>` to the bot) and press Start. The code expires in 15 minutes and binds that chat to that account only; a chat can belong to one account at a time.
+
+From then on, after every run and every mail sync, anything that needs you arrives in the chat: approvals with **Approve / Skip** (or **Send e-mail / Skip** for drafts), questions you answer by replying to the message, logins and captchas with a **Done** button, each with a link that opens the exact card in the dashboard. Actions from the chat are recorded on the application's timeline as "from Telegram". An optional one-line run summary can be switched on in the same section.
+
+## 9f-bis. Data retention
 
 Records are kept for good: the duplicate check and the What's working panel need them. Files are the part that grows. **Settings → Data retention** has two numbers:
 
