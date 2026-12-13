@@ -163,6 +163,16 @@ Some postings say "send your CV to name@company.com". The agent can do that for 
 
 Every draft and send is kept in the application's **Submission summary** (Pipeline → click a row).
 
+## 9d. Follow-ups and your own recruiter e-mails
+
+With Gmail connected, the agent also:
+
+- **Recognises e-mails you send yourself.** Any mail from your Gmail to a recruiter address found in a posting, or whose subject names the company and role, is logged against that application as "your own e-mail". The application counts as applied, any draft the agent was holding for that recruiter is dropped, and the follow-up timer restarts.
+- **Follows up when nobody replies.** Settings → Autonomy: *Follow up after (days)*, default 2, and *Max follow-ups per job*, default 1. Change them whenever you like; the next sync uses the new values. A follow-up goes out only if Gmail shows no reply from that recruiter, in the original thread, without re-attaching the résumé. It follows your mode: Dry run drafts, Approve each shows it on Needs you, Full auto sends.
+- Covers three cases: applications the agent e-mailed, applications you e-mailed yourself, and portal applications where the posting listed a recruiter address even though the form was submitted.
+
+Both run at the end of every daily cycle and whenever you click **Sync mail now** on the Settings page. Without Gmail connected neither happens, and the run log says so.
+
 ## 10. Run it
 
 - **Right now:** on the **Dashboard** click **Run now**. Watch progress on **Runs**.

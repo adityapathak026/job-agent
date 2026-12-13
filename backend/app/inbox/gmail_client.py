@@ -70,6 +70,54 @@ def _ts(ms) -> datetime | None:
         return None
 
 
+def _persist(tok: OAuthToken, creds) -> None:
+    if creds.token and creds.expiry:  # refreshed tokens must be persisted
+        tok.encrypted = gmail_oauth.creds_to_encrypted(creds)
+
+
+def _fetch_sent_sync(creds, days: int, known_ids: set[str], limit: int = 150) -> list[dict]:
+    """Mail the user sent themselves, newest first, with the headers needed to match it."""
+    svc = _service(creds)
+    res = svc.users().messages().list(userId="me", q=f"in:sent newer_than:{days}d", maxResults=limit).execute()
+    out = []
+    for m in res.get("messages", []):
+        if m["id"] in known_ids:
+            continue
+        full = svc.users().messages().get(userId="me", id=m["id"], format="full").execute()
+        h = {x["name"].lower(): x["value"] for x in full.get("payload", {}).get("headers", [])}
+        out.append({"id": m["id"], "thread_id": full.get("threadId", ""), "to": h.get("to", ""), "cc": h.get("cc", ""),
+                    "subject": h.get("subject", ""), "in_reply_to": h.get("in-reply-to", ""), "rfc_id": h.get("message-id", ""),
+                    "sent_at": _ts(full.get("internalDate")), "body": _body(full.get("payload", {}))[:1500]})
+    return out
+
+
+async def fetch_sent(tok: OAuthToken, days: int, known_ids: set[str]) -> list[dict]:
+    creds = gmail_oauth.creds_from_token(tok.encrypted)
+    mails = await asyncio.to_thread(_fetch_sent_sync, creds, days, known_ids)
+    _persist(tok, creds)
+    return mails
+
+
+def _replied_sync(creds, my_email: str, addr: str, thread_id: str, days: int) -> bool:
+    svc = _service(creds)
+    if thread_id:
+        t = svc.users().threads().get(userId="me", id=thread_id, format="metadata", metadataHeaders=["From"]).execute()
+        for msg in t.get("messages", []):
+            frm = next((x["value"] for x in msg.get("payload", {}).get("headers", []) if x["name"].lower() == "from"), "")
+            if frm and my_email.lower() not in frm.lower():
+                return True
+    res = svc.users().messages().list(userId="me", q=f"from:{addr} newer_than:{days}d", maxResults=1).execute()
+    return bool(res.get("messages"))
+
+
+async def recruiter_replied(tok: OAuthToken, my_email: str, addr: str, thread_id: str, days: int) -> bool:
+    """True if anyone but us wrote in the thread, or if that address mailed us at all recently."""
+    creds = gmail_oauth.creds_from_token(tok.encrypted)
+    ok = await asyncio.to_thread(_replied_sync, creds, my_email, addr, thread_id, max(days, 1))
+    _persist(tok, creds)
+    return ok
+
+
 async def fetch_recent(db: Session, tok: OAuthToken, days: int = 14) -> list[dict]:
     creds = gmail_oauth.creds_from_token(tok.encrypted)
     known = set(db.scalars(select(EmailEvent.message_id).where(EmailEvent.user_id == tok.user_id)).all())

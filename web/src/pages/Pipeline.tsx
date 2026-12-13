@@ -44,6 +44,7 @@ function Submission({ app }: { app: any }) {
       </Stack>
       {s.verdict === "confirmed" && <Alert severity="success" sx={{ mb: 1 }}>The page confirmed the submission{s.confirmation ? `: “${s.confirmation}”` : "."}</Alert>}
       {s.verdict === "unconfirmed" && <Alert severity="warning" sx={{ mb: 1 }}>Submit was clicked but no confirmation text was seen. Check the after-submit screenshot and the portal's applied list.</Alert>}
+      {s.follow_up?.status === "replied" && <Alert severity="info" sx={{ mb: 1 }}>{s.follow_up.to} has replied, so no follow-up was sent. Run a mail sync to classify the reply.</Alert>}
       {s.channel && (
         <Typography variant="body2">
           {s.at && <>{new Date(s.at).toLocaleString()} · </>}
@@ -68,7 +69,7 @@ function Submission({ app }: { app: any }) {
       {emails.map((m) => (
         <Box key={m.id} sx={{ mt: 1.5, pt: 1, borderTop: "1px dashed", borderColor: "divider" }}>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-            <Typography variant="subtitle2">E-mail to {m.to}</Typography>
+            <Typography variant="subtitle2">{m.kind === "follow_up" ? "Follow-up" : m.kind === "manual" ? "Your own e-mail" : "E-mail"} to {m.to}</Typography>
             <Chip size="small" label={m.status.replace("_", " ")} color={m.status === "sent" ? "success" : m.status === "failed" ? "error" : "default"} />
             {m.sent_at && <Typography variant="caption" color="text.secondary">{new Date(m.sent_at).toLocaleString()}</Typography>}
             {m.resume && <Typography variant="caption" color="text.secondary">· attached {m.resume}</Typography>}

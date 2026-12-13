@@ -222,7 +222,8 @@ class CustomPortal(Base):
 
 
 class OutboundEmail(Base):
-    """Every application e-mail the agent drafted, whether or not it was sent."""
+    """Every recruiter e-mail: drafted by the agent (application, follow_up) or sent by the
+    user themselves from the connected Gmail (manual, recognised after the fact)."""
     __tablename__ = "outbound_emails"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -231,6 +232,10 @@ class OutboundEmail(Base):
     subject: Mapped[str] = mapped_column(Text, default="")
     body: Mapped[str] = mapped_column(Text, default="")
     resume_name: Mapped[str] = mapped_column(String(255), default="")
+    kind: Mapped[str | None] = mapped_column(String(16), default="application")  # application|follow_up|manual
+    thread_id: Mapped[str | None] = mapped_column(String(64), default="")        # Gmail thread, for replies in-thread
+    in_reply_to: Mapped[str | None] = mapped_column(String(255), default="")     # RFC Message-ID this answers
+    rfc_message_id: Mapped[str | None] = mapped_column(String(255), default="")  # our own Message-ID header
     status: Mapped[str] = mapped_column(String(16), default="draft")  # draft|awaiting_approval|sent|failed|skipped
     error: Mapped[str] = mapped_column(Text, default="")
     message_id: Mapped[str] = mapped_column(String(255), default="")

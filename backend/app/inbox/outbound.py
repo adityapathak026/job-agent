@@ -170,12 +170,23 @@ async def draft(prof: Profile, facts: list[tuple[str, str]], company: str, title
     return subject, body, "template"
 
 
-def build_message(sender: Sender, to_addr: str, subject: str, body: str, resume_path: str | None) -> EmailMessage:
+@dataclass
+class SendResult:
+    message_id: str          # Gmail id (API) or RFC Message-ID (SMTP)
+    thread_id: str = ""      # Gmail only
+    rfc_id: str = ""         # our Message-ID header, for In-Reply-To on follow-ups
+
+
+def build_message(sender: Sender, to_addr: str, subject: str, body: str, resume_path: str | None,
+                  in_reply_to: str = "") -> EmailMessage:
     msg = EmailMessage()
     msg["From"] = formataddr((sender.from_name or sender.sender, sender.sender))
     msg["To"] = to_addr
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid()
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+        msg["References"] = in_reply_to
     msg.set_content(body)
     if resume_path and Path(resume_path).exists():
         ctype, _ = mimetypes.guess_type(resume_path)
@@ -185,9 +196,10 @@ def build_message(sender: Sender, to_addr: str, subject: str, body: str, resume_
     return msg
 
 
-def send(sender: Sender, to_addr: str, subject: str, body: str, resume_path: str | None) -> str:
-    """Blocking. Returns the Message-ID. Raises on any transport failure."""
-    msg = build_message(sender, to_addr, subject, body, resume_path)
+def send(sender: Sender, to_addr: str, subject: str, body: str, resume_path: str | None,
+         in_reply_to: str = "", thread_id: str = "") -> SendResult:
+    """Blocking. Raises on any transport failure."""
+    msg = build_message(sender, to_addr, subject, body, resume_path, in_reply_to)
     if isinstance(sender, GmailSender):
         from googleapiclient.discovery import build
 
@@ -195,25 +207,64 @@ def send(sender: Sender, to_addr: str, subject: str, body: str, resume_path: str
         before = creds.token
         svc = build("gmail", "v1", credentials=creds, cache_discovery=False)
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
-        res = svc.users().messages().send(userId="me", body={"raw": raw}).execute()
+        payload = {"raw": raw, **({"threadId": thread_id} if thread_id else {})}
+        res = svc.users().messages().send(userId="me", body=payload).execute()
         if creds.token != before:  # refreshed during the call: keep the new token
             sender.tok.encrypted = gmail_oauth.creds_to_encrypted(creds)
-        return res.get("id") or msg["Message-ID"]
+        return SendResult(res.get("id") or msg["Message-ID"], res.get("threadId", ""), msg["Message-ID"])
     with _smtp(sender) as s:
         s.send_message(msg)
-    return msg["Message-ID"]
+    return SendResult(msg["Message-ID"], "", msg["Message-ID"])
 
 
 def deliver(rec: OutboundEmail, sender: Sender, resume_path: str | None) -> bool:
     """Blocking send that records the result on the row. Never raises."""
     try:
-        rec.message_id = send(sender, rec.to_addr, rec.subject, rec.body, resume_path)
+        # Only the first application mail carries the résumé; follow-ups ride the same thread.
+        attach = resume_path if (rec.kind or "application") == "application" else None
+        r = send(sender, rec.to_addr, rec.subject, rec.body, attach, in_reply_to=rec.in_reply_to or "",
+                 thread_id=rec.thread_id or "")
+        rec.message_id, rec.rfc_message_id = r.message_id, r.rfc_id
+        rec.thread_id = r.thread_id or rec.thread_id or ""
         rec.status, rec.sent_at, rec.error = "sent", utcnow(), ""
         return True
     except Exception as e:
         rec.status, rec.error = "failed", f"{type(e).__name__}: {str(e)[:200]}"
         log.warning("outbound #%s to %s failed: %s", rec.id, rec.to_addr, rec.error)
         return False
+
+
+def follow_up_template(prof: Profile, company: str, title: str, original_subject: str, days_since: int) -> tuple[str, str]:
+    """Deterministic follow-up from profile facts only."""
+    i = prof.identity
+    subject = f"Re: {original_subject}" if original_subject and not original_subject.lower().startswith("re:") \
+        else (original_subject or f"Following up: {title} — {i.full_name}".strip(" —"))
+    when = "a couple of days ago" if days_since <= 3 else f"{days_since} days ago"
+    lines = ["Hello,", "",
+             f"I applied for the {title} role" + (f" at {company}" if company else "") + f" {when} and wanted to check whether it is still open and if there is anything else you need from me.",
+             "I remain very interested and am available for a conversation at your convenience.", "",
+             "Thank you,", i.full_name, " · ".join(x for x in (i.phone, i.email) if x)]
+    return subject, "\n".join(lines)
+
+
+async def draft_follow_up(prof: Profile, facts: list[tuple[str, str]], company: str, title: str,
+                          original_subject: str, days_since: int) -> tuple[str, str, str]:
+    from app.core.answers import _grounding
+    try:
+        res = await router.complete(prompts.load("email_follow_up").format(company=company, title=title,
+                                    original_subject=original_subject or "(applied through the company's form)",
+                                    days=days_since), system=_grounding(prof, facts), want_json=True,
+                                    max_tokens=400, temperature=0.3)
+        d = res.data if isinstance(res.data, dict) else {}
+        subject, body = str(d.get("subject", "")).strip(), str(d.get("body", "")).strip()
+        if original_subject:
+            subject = original_subject if original_subject.lower().startswith("re:") else f"Re: {original_subject}"
+        if len(subject) > 3 and len(body) > 40:
+            return subject[:200], body[:2000], f"{res.provider}/{res.model}"
+    except router.LLMUnavailable as e:
+        log.warning("follow-up draft degraded: %s", e)
+    subject, body = follow_up_template(prof, company, title, original_subject, days_since)
+    return subject, body, "template"
 
 
 def already_mailed(db: Session, user_id: int, role_key: str) -> set[str]:

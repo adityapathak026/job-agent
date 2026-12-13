@@ -15,8 +15,9 @@ matched to your applications; portal "applied jobs" pages are read too.
 company's own career page the agent applies there, and hands you the exact link if it cannot; every
 submission keeps an auditable summary (where, when, what was answered, confirmation text, before/after
 screenshots); and when a posting lists a recruiter's e-mail address the agent can send your application
-from **your own mailbox** with the résumé attached, logging every draft and send. Approvals can be
-granted one by one or all at once.
+from **your own mailbox** with the résumé attached, logging every draft and send. It follows up in the
+same thread when a recruiter has not replied after a configurable number of days, recognises e-mails you
+sent to recruiters yourself, and approvals can be granted one by one or all at once.
 
 ## Safety model
 

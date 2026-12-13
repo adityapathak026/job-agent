@@ -41,7 +41,7 @@ export default function Tasks() {
         <Card key={t.id} variant="outlined"><CardContent>
           <Stack spacing={1.5}>
             <Stack direction="row" spacing={1} alignItems="center">
-              <Chip size="small" label={t.payload?.email ? "e-mail" : t.kind} color={t.kind === "login" || t.kind === "captcha" ? "warning" : "default"} />
+              <Chip size="small" label={t.payload?.email ? (t.payload.email.kind === "follow_up" ? "follow-up e-mail" : "e-mail") : t.kind} color={t.kind === "login" || t.kind === "captcha" ? "warning" : "default"} />
               <Typography fontWeight={600}>{t.title}</Typography>
             </Stack>
             {t.payload?.company && <Typography variant="body2" color="text.secondary">{t.payload.company} — {t.payload.title} · <Link href={t.payload.url} target="_blank" rel="noreferrer">posting</Link></Typography>}
@@ -61,7 +61,7 @@ export default function Tasks() {
             )}
             {t.kind === "review" && t.payload?.email && (
               <Stack spacing={1}>
-                <Typography variant="body2"><b>To:</b> {t.payload.email.to} · <b>Résumé attached:</b> {t.payload.email.resume || "primary"}</Typography>
+                <Typography variant="body2"><b>To:</b> {t.payload.email.to}{t.payload.email.kind === "follow_up" ? " · sent as a reply in the original thread, no attachment" : ` · Résumé attached: ${t.payload.email.resume || "primary"}`}</Typography>
                 <Typography variant="body2"><b>Subject:</b> {t.payload.email.subject}</Typography>
                 <Typography variant="body2" component="pre" sx={{ whiteSpace: "pre-wrap", fontFamily: "inherit", bgcolor: "#f5f6f8", p: 1.5, borderRadius: 1, maxHeight: 260, overflow: "auto", m: 0 }}>{t.payload.email.body}</Typography>
                 <Stack direction="row" spacing={1}>

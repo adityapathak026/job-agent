@@ -26,7 +26,7 @@ from app.db.models import (REAPPLYABLE, Application, GlobalFlag, HumanTask, Outb
                            ProfileFact, Resume, Run, User, utcnow)
 from app.db.session import SessionLocal
 from app.inbox import outbound
-from app.pipeline import track
+from app.pipeline import followup, track
 from app.portals.ats import boards
 from app.portals.ats.generic_form import apply_generic
 from app.portals.base import ApplyContext, ApplyResult, PostingData
@@ -120,7 +120,7 @@ async def run_cycle(user_id: int, trigger: str = "schedule", max_applications: i
     run.log_path = str(rlog.path)
     counts: dict = {"scanned": {}, "new": 0, "shortlisted": 0, "rejected": 0, "needs_scoring": 0,
                     "applied": 0, "skipped": 0, "needs_human": 0, "incomplete": 0, "expired": 0,
-                    "failed": 0, "dry_run": 0, "external": 0, "emailed": 0, "emails_drafted": 0, "inbox": {}}
+                    "failed": 0, "dry_run": 0, "external": 0, "emailed": 0, "emails_drafted": 0, "inbox": {}, "mail": {}}
     try:
         await asyncio.wait_for(_cycle(db, run, user_id, counts, rlog, max_applications),
                                timeout=settings.run_timeout_minutes * 60)
@@ -363,6 +363,11 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
         except Exception as e:
             rlog(f"portal status scrape failed: {e}")
         db.commit()
+        try:
+            counts["mail"] = await followup.mail_cycle(db, user_id, prof, facts, mode, rlog)
+        except Exception as e:
+            rlog(f"follow-up step failed: {type(e).__name__}: {str(e)[:160]}")
+        db.commit()
 
 
 def _manual(reason: str, url: str, evidence: list[str] | None = None, answers: dict | None = None) -> ApplyResult:
@@ -500,5 +505,6 @@ def _report(counts: dict, rlog: RunLogger) -> str:
         f" · failed {counts['failed']}",
         f"E-mail: sent {counts.get('emailed', 0)} · drafted {counts.get('emails_drafted', 0)}",
         "Inbox: " + (", ".join(f"{k} {v}" for k, v in inbox.items()) if inbox else "not triaged"),
+        "Follow-ups: " + (", ".join(f"{k} {v}" for k, v in (counts.get("mail") or {}).get("follow_ups", {}).items()) or "none due"),
     ]
     return "\n".join(lines)

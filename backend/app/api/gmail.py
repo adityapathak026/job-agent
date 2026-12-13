@@ -13,6 +13,9 @@ from app.api.deps import current_user
 from app.db.models import OAuthToken, User
 from app.db.session import SessionLocal, get_db
 from app.inbox import gmail_oauth
+from app.core.profile_schema import Profile
+from app.db.models import ProfileFact
+from app.pipeline.followup import mail_cycle
 from app.pipeline.track import triage_inbox
 
 log = logging.getLogger(__name__)
@@ -93,7 +96,12 @@ def disconnect(user: User = Depends(current_user), db: Session = Depends(get_db)
 
 @router.post("/triage")
 async def triage(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Sync now: classify inbound mail, recognise your own recruiter mail, send due follow-ups."""
     lines: list[str] = []
-    out = await triage_inbox(db, user.id, lines.append)
+    out = {"inbox": await triage_inbox(db, user.id, lines.append)}
+    db.commit()
+    prof = Profile.model_validate(user.profile.data or {})
+    facts = [(r.pattern, r.answer) for r in db.scalars(select(ProfileFact).where(ProfileFact.user_id == user.id)).all()]
+    out["mail"] = await mail_cycle(db, user.id, prof, facts, prof.submission.mode, lines.append)
     db.commit()
     return out

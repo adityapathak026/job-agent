@@ -93,6 +93,10 @@ class Submission(BaseModel):
     # off: never e-mail · fallback: e-mail the recruiter only when no form could be submitted
     # · always: e-mail whenever a posting lists a recruiter address (in addition to the form)
     email_applications: Literal["off", "fallback", "always"] = "fallback"
+    # Follow up by e-mail when a recruiter has not replied. Needs Gmail connected (to see replies).
+    follow_up_enabled: bool = True
+    follow_up_days: int = 2        # wait this long after the last touch (ours or the user's own mail)
+    max_follow_ups: int = 1        # per application
 
 
 class Profile(BaseModel):

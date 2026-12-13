@@ -223,6 +223,7 @@ def emails(application_id: int | None = None, limit: int = 200, user: User = Dep
     rows = db.scalars(stmt.order_by(OutboundEmail.id.desc()).limit(min(limit, 1000))).all()
     return [{"id": r.id, "application_id": r.application_id, "to": r.to_addr, "subject": r.subject, "body": r.body,
              "resume": r.resume_name, "status": r.status, "error": r.error, "message_id": r.message_id,
+             "kind": r.kind or "application", "thread_id": r.thread_id or "",
              "created_at": r.created_at, "sent_at": r.sent_at} for r in rows]
 
 

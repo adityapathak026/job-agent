@@ -55,6 +55,12 @@ export default function Settings() {
               <MenuItem value="always">E-mail recruiters: whenever a posting lists an address</MenuItem>
             </Select>
           </Grid>
+          <Grid item xs={12} md={3}>
+            <FormControlLabel control={<Checkbox checked={s.follow_up_enabled !== false} onChange={(e) => setS("follow_up_enabled", e.target.checked)} />} label="Follow up with recruiters who don't reply" />
+          </Grid>
+          <Grid item xs={6} md={2}><TextField fullWidth size="small" type="number" label="Follow up after (days)" value={s.follow_up_days ?? 2} onChange={(e) => setS("follow_up_days", Number(e.target.value))} disabled={s.follow_up_enabled === false} /></Grid>
+          <Grid item xs={6} md={2}><TextField fullWidth size="small" type="number" label="Max follow-ups per job" value={s.max_follow_ups ?? 1} onChange={(e) => setS("max_follow_ups", Number(e.target.value))} disabled={s.follow_up_enabled === false} /></Grid>
+          <Grid item xs={12} md={5}><Typography variant="caption" color="text.secondary">Applies to applications you e-mailed, ones the agent e-mailed, and portal applications where the posting listed a recruiter address. Needs Gmail connected: the agent checks for a reply first and never follows up on a thread that has one. Your own e-mails to a recruiter restart the clock.</Typography></Grid>
           <Grid item xs={12}>
             <Typography variant="subtitle2">Portals to search</Typography>
             {portals.map((pt) => <FormControlLabel key={pt.portal} control={<Checkbox checked={s.portals.includes(pt.portal)} onChange={(e) => setS("portals", e.target.checked ? [...s.portals, pt.portal] : s.portals.filter((x: string) => x !== pt.portal))} />} label={pt.custom ? `${pt.label} (custom)` : pt.portal} />)}
@@ -93,12 +99,12 @@ export default function Settings() {
 
       <Card variant="outlined"><CardContent>
         <Typography variant="h6" gutterBottom>Gmail</Typography>
-        <Typography variant="body2" color="text.secondary" gutterBottom>Reads recruiter mail (rejection, interview, offer…) to move your applications forward. With sending allowed, application e-mails also go out from this Gmail. The agent never reads or sends anything else.</Typography>
+        <Typography variant="body2" color="text.secondary" gutterBottom>Reads recruiter mail (rejection, interview, offer…) to move your applications forward, recognises e-mails you send to recruiters yourself, and checks for replies before any follow-up. With sending allowed, application e-mails and follow-ups also go out from this Gmail. The agent never reads or sends anything else.</Typography>
         {!gmail?.configured && <Alert severity="info">The server has no Google OAuth client configured (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET). Outcomes will come only from portal "applied jobs" pages.</Alert>}
         <Stack direction="row" spacing={1} alignItems="center">
           {gmail?.connected ? (<>
             <Typography variant="body2">Connected: <b>{gmail.account}</b>{gmail.last_sync && ` · last sync ${new Date(gmail.last_sync).toLocaleString()}`}</Typography>
-            <Button size="small" onClick={async () => { const r = await post("/api/gmail/triage"); setMsg(`Triage: ${JSON.stringify(r)}`); load(); }}>Triage now</Button>
+            <Button size="small" onClick={async () => { setMsg("Syncing mail…"); const r = await post("/api/gmail/triage"); setMsg(`Mail sync — inbox: ${JSON.stringify(r.inbox)} · sent mail: ${JSON.stringify(r.mail?.sent_sync)} · follow-ups: ${JSON.stringify(r.mail?.follow_ups)}`); load(); }}>Sync mail now</Button>
             {gmail.can_send ? <Chip size="small" color="success" label="can send" />
               : <Button size="small" onClick={async () => { const r = await post("/api/gmail/connect?send=true"); location.href = r.url; }}>Allow sending</Button>}
             <Button size="small" color="warning" onClick={() => post("/api/gmail/disconnect").then(load)}>Disconnect</Button>
