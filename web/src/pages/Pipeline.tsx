@@ -6,8 +6,9 @@ import TableRowsRoundedIcon from "@mui/icons-material/TableRowsRounded";
 import ViewKanbanRoundedIcon from "@mui/icons-material/ViewKanbanRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import WorkOutlineRoundedIcon from "@mui/icons-material/WorkOutlineRounded";
-import { api } from "../api";
-import { fonts, tokens } from "../theme";
+import { api, post } from "../api";
+import { useToast } from "../components/Toast";
+import { fonts, mix, tokens } from "../theme";
 import { useApp } from "../components/AppContext";
 import JobPanel from "../components/JobPanel";
 import { EmptyState, PageHeader, ScoreRing, SkeletonRows, STATUS_META, StatusChip, TimeAgo, sourceLabel, statusMeta } from "../components/ui";
@@ -20,13 +21,14 @@ const FILTERS: { key: string; label: string; statuses: string[] }[] = [
   { key: "closed", label: "Closed", statuses: ["rejected", "skipped", "expired"] },
   { key: "discovered", label: "Unscored", statuses: ["discovered"] },
 ];
-const COLUMNS: { key: string; label: string; statuses: string[]; hint: string }[] = [
-  { key: "queue", label: "Queue", statuses: ["shortlisted", "applying", "needs_human"], hint: "Scored above threshold, waiting to be submitted" },
-  { key: "applied", label: "Applied", statuses: ["applied", "incomplete"], hint: "Submitted; waiting on the employer" },
-  { key: "screening", label: "Screening", statuses: ["screening"], hint: "Recruiter screen or assessment" },
-  { key: "interviewing", label: "Interviewing", statuses: ["interviewing"], hint: "Interview rounds" },
-  { key: "offer", label: "Offer", statuses: ["offer"], hint: "Offer stage" },
-  { key: "closed", label: "Closed", statuses: ["rejected", "skipped", "expired"], hint: "Rejected, skipped or expired" },
+const COLUMNS: { key: string; label: string; statuses: string[]; hint: string; dropTo: (prev: string) => string }[] = [
+  { key: "queue", label: "Queue", statuses: ["shortlisted", "applying", "needs_human"], hint: "Scored above threshold, waiting to be submitted", dropTo: () => "shortlisted" },
+  { key: "applied", label: "Applied", statuses: ["applied", "incomplete"], hint: "Submitted; waiting on the employer", dropTo: () => "applied" },
+  { key: "screening", label: "Screening", statuses: ["screening"], hint: "Recruiter screen or assessment", dropTo: () => "screening" },
+  { key: "interviewing", label: "Interviewing", statuses: ["interviewing"], hint: "Interview rounds", dropTo: () => "interviewing" },
+  { key: "offer", label: "Offer", statuses: ["offer"], hint: "Offer stage", dropTo: () => "offer" },
+  // Dragging to Closed means "rejected" once something went out, "skipped" if it never did.
+  { key: "closed", label: "Closed", statuses: ["rejected", "skipped", "expired"], hint: "Rejected, skipped or expired. Drop here to close a card", dropTo: (prev) => (["applied", "incomplete", "screening", "interviewing", "offer"].includes(prev) ? "rejected" : "skipped") },
 ];
 type Sort = "updated" | "score" | "company";
 const SUBMITTED: Record<string, string> = { company_site: "career page", email_manual: "your e-mail" };
@@ -34,6 +36,9 @@ const SUBMITTED: Record<string, string> = { company_site: "career page", email_m
 export default function Pipeline() {
   const [params, setParams] = useSearchParams();
   const { refresh } = useApp();
+  const toast = useToast();
+  const [dragId, setDragId] = useState<number | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   const [rows, setRows] = useState<any[] | null>(null);
   const [q, setQ] = useState(params.get("q") || "");
   const [sort, setSort] = useState<Sort>("updated");
@@ -63,10 +68,27 @@ export default function Pipeline() {
   const counts = useMemo(() => { const m: Record<string, number> = {}; for (const r of rows || []) m[r.status] = (m[r.status] || 0) + 1; return m; }, [rows]);
   const countFor = (statuses: string[]) => statuses.length ? statuses.reduce((n, s) => n + (counts[s] || 0), 0) : (rows || []).length;
   const setFilter = (statuses: string[]) => { const n = new URLSearchParams(params); if (statuses.length) n.set("status", statuses.join(",")); else n.delete("status"); setParams(n, { replace: true }); };
+  /** Drop handler: optimistic move, real status update, revert with the server's reason on refusal. */
+  const moveTo = async (id: number, col: typeof COLUMNS[number]) => {
+    const r = (rows || []).find((x) => x.id === id);
+    if (!r || col.statuses.includes(r.status)) return;
+    const next = col.dropTo(r.status), prev = r.status;
+    setRows((rs) => (rs || []).map((x) => (x.id === id ? { ...x, status: next } : x)));
+    try {
+      const updated = await post(`/api/applications/${id}/status`, { status: next, note: "moved on the board" });
+      setRows((rs) => (rs || []).map((x) => (x.id === id ? updated : x)));
+      toast(`${r.posting.company || "Posting"} → ${statusMeta(next).label}`);
+      refresh();
+    } catch (e: any) {
+      setRows((rs) => (rs || []).map((x) => (x.id === id ? { ...x, status: prev } : x)));
+      toast(e.message, "error");
+    }
+  };
   const onChanged = async () => { await load(); refresh(); if (sel) { const fresh = (await api(`/api/applications?limit=1000`)).find((x: any) => x.id === sel.id); setSel(fresh || null); } };
 
   const Card = ({ r }: { r: any }) => (
-    <Box onClick={() => setSel(r)} sx={{ p: 1.5, bgcolor: tokens.surface, border: `1px solid ${tokens.line}`, borderRadius: 2, cursor: "pointer", transition: "all .15s", "&:hover": { borderColor: tokens.lineStrong, boxShadow: "0 6px 18px rgba(21,23,28,.07)", transform: "translateY(-1px)" } }}>
+    <Box onClick={() => setSel(r)} draggable onDragStart={(e) => { setDragId(r.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(r.id)); }} onDragEnd={() => { setDragId(null); setOver(null); }}
+      sx={{ p: 1.5, bgcolor: tokens.surface, border: `1px solid ${tokens.line}`, borderRadius: 2, cursor: "grab", transition: "all .15s", opacity: dragId === r.id ? 0.45 : 1, "&:active": { cursor: "grabbing" }, "&:hover": { borderColor: tokens.lineStrong, boxShadow: "0 6px 18px rgba(21,23,28,.07)", transform: "translateY(-1px)" } }}>
       <Stack direction="row" spacing={1.25} alignItems="flex-start">
         <ScoreRing score={r.score} size={34} why={r.why} breakdown={r.breakdown} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -87,7 +109,7 @@ export default function Pipeline() {
 
   return (
     <Stack spacing={2.5}>
-      <PageHeader title="Pipeline" subtitle="Every posting the agent has seen, from discovery to outcome. Click any row for the full audit trail and actions."
+      <PageHeader title="Pipeline" subtitle={view === "board" ? "Drag a card to another column to change its status by hand. Outcome stages only move forward. Click a card for the full audit trail." : "Every posting the agent has seen, from discovery to outcome. Click any row for the full audit trail and actions."}
         actions={<ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v) => v && setView(v)}>
           <ToggleButton value="table" aria-label="table view"><Tooltip title="Table"><TableRowsRoundedIcon fontSize="small" /></Tooltip></ToggleButton>
           <ToggleButton value="board" aria-label="board view"><Tooltip title="Board"><ViewKanbanRoundedIcon fontSize="small" /></Tooltip></ToggleButton>
@@ -97,9 +119,9 @@ export default function Pipeline() {
         <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ flex: 1 }}>
           {FILTERS.map((f) => {
             const active = filter.key === f.key;
-            return <Chip key={f.key} label={<span>{f.label} <Box component="span" sx={{ fontFamily: fonts.mono, opacity: 0.7, ml: 0.5 }}>{countFor(f.statuses)}</Box></span>} onClick={() => setFilter(f.statuses)} variant={active ? "filled" : "outlined"} sx={{ bgcolor: active ? tokens.ink : undefined, color: active ? "#fff" : undefined, "&:hover": { bgcolor: active ? tokens.ink : tokens.surfaceAlt } }} />;
+            return <Chip key={f.key} label={<span>{f.label} <Box component="span" sx={{ fontFamily: fonts.mono, opacity: 0.7, ml: 0.5 }}>{countFor(f.statuses)}</Box></span>} onClick={() => setFilter(f.statuses)} variant={active ? "filled" : "outlined"} sx={{ bgcolor: active ? tokens.inverse : undefined, color: active ? tokens.inverseText : undefined, "&:hover": { bgcolor: active ? tokens.inverse : tokens.surfaceAlt } }} />;
           })}
-          {filter.key === "custom" && <Chip label={filter.label} onDelete={() => setFilter([])} sx={{ bgcolor: tokens.ink, color: "#fff", "& .MuiChip-deleteIcon": { color: "#fff" } }} />}
+          {filter.key === "custom" && <Chip label={filter.label} onDelete={() => setFilter([])} sx={{ bgcolor: tokens.inverse, color: tokens.inverseText, "& .MuiChip-deleteIcon": { color: tokens.inverseText } }} />}
         </Stack>
         <TextField placeholder="Search company, title, location" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 260 }}
           InputProps={{ startAdornment: <InputAdornment position="start"><SearchRoundedIcon fontSize="small" /></InputAdornment>, endAdornment: q && <IconButton size="small" onClick={() => setQ("")}><CloseRoundedIcon fontSize="small" /></IconButton> }} />
@@ -151,8 +173,12 @@ export default function Pipeline() {
           {COLUMNS.map((col) => {
             const items = visible.filter((r) => col.statuses.includes(r.status));
             const m = STATUS_META[col.statuses[0]];
+            const canDrop = dragId !== null && !items.some((r) => r.id === dragId);
+            const isOver = over === col.key && canDrop;
             return (
-              <Box key={col.key} sx={{ bgcolor: tokens.surfaceAlt, border: `1px solid ${tokens.line}`, borderRadius: 3, p: 1.25, minHeight: 240 }}>
+              <Box key={col.key} onDragOver={(e) => { if (canDrop) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (over !== col.key) setOver(col.key); } }} onDragLeave={() => over === col.key && setOver(null)}
+                onDrop={(e) => { e.preventDefault(); const id = Number(e.dataTransfer.getData("text/plain")) || dragId; setOver(null); setDragId(null); if (id) moveTo(id, col); }}
+                sx={{ bgcolor: isOver ? mix(tokens.signal, 10) : tokens.surfaceAlt, border: `1px ${isOver ? "dashed" : "solid"} ${isOver ? tokens.signal : tokens.line}`, borderRadius: 3, p: 1.25, minHeight: 240, transition: "background .15s, border-color .15s" }}>
                 <Tooltip title={col.hint}><Stack direction="row" spacing={1} alignItems="center" sx={{ px: 0.5, mb: 1.25 }}>
                   <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: m?.color || tokens.ink3 }} />
                   <Typography variant="subtitle2" sx={{ flex: 1 }}>{col.label}</Typography>
@@ -161,7 +187,7 @@ export default function Pipeline() {
                 <Stack spacing={1}>
                   {items.slice(0, 40).map((r) => <Card key={r.id} r={r} />)}
                   {items.length > 40 && <Typography variant="caption" sx={{ textAlign: "center" }}>+{items.length - 40} more, use the table to see all</Typography>}
-                  {!items.length && <Typography variant="caption" sx={{ textAlign: "center", py: 3 }}>empty</Typography>}
+                  {!items.length && <Typography variant="caption" sx={{ textAlign: "center", py: 3 }}>{isOver ? `drop to mark ${statusMeta(col.dropTo((rows || []).find((x) => x.id === dragId)?.status || "")).label.toLowerCase()}` : "empty"}</Typography>}
                 </Stack>
               </Box>
             );

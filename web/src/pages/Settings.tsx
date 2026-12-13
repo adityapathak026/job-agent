@@ -1,16 +1,22 @@
 import { useEffect, useState } from "react";
 import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, Grid, MenuItem, Select, Stack, Switch, TextField, Typography } from "@mui/material";
 import { api, del, post, put } from "../api";
-import { tokens } from "../theme";
+import { mix, tokens } from "../theme";
 import { useApp } from "../components/AppContext";
 import { useToast } from "../components/Toast";
 import { Dot, PageHeader, Panel, SkeletonRows, sourceLabel } from "../components/ui";
+import { useThemeMode } from "../components/ThemeMode";
+import { ToggleButton, ToggleButtonGroup } from "@mui/material";
+import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
+import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
+import BrightnessAutoRoundedIcon from "@mui/icons-material/BrightnessAutoRounded";
 
-const SECTIONS = [["autonomy", "Autonomy"], ["followups", "Follow-ups"], ["portals", "Portals"], ["sending", "Sending e-mail"], ["gmail", "Gmail"]];
+const SECTIONS = [["appearance", "Appearance"], ["autonomy", "Autonomy"], ["followups", "Follow-ups"], ["portals", "Portals"], ["sending", "Sending e-mail"], ["gmail", "Gmail"]];
 
 export default function Settings() {
   const toast = useToast();
   const { refresh } = useApp();
+  const { mode, setMode, resolved } = useThemeMode();
   const [p, setP] = useState<any>(null);
   const [saved, setSaved] = useState<string>("");
   const [portals, setPortals] = useState<any[]>([]);
@@ -64,6 +70,13 @@ export default function Settings() {
         </Grid>
         <Grid item xs={12} md={9.5}>
           <Stack spacing={2.5}>
+            <Panel id="appearance" title="Appearance" caption="Kept per browser. System follows your operating system and switches with it.">
+              <ToggleButtonGroup exclusive value={mode} onChange={(_, v) => v && setMode(v)} size="small">
+                <ToggleButton value="light" sx={{ px: 2, gap: 1 }}><LightModeRoundedIcon fontSize="small" /> Light</ToggleButton>
+                <ToggleButton value="dark" sx={{ px: 2, gap: 1 }}><DarkModeRoundedIcon fontSize="small" /> Dark</ToggleButton>
+                <ToggleButton value="system" sx={{ px: 2, gap: 1 }}><BrightnessAutoRoundedIcon fontSize="small" /> System{mode === "system" ? ` (${resolved})` : ""}</ToggleButton>
+              </ToggleButtonGroup>
+            </Panel>
             <Panel id="autonomy" title="Autonomy" caption="Hard stops always apply regardless of mode: résumé not attached, a required question with no profile fact, payment or ID fields, captcha, duplicate role, daily cap.">
               <Stack spacing={2}>
                 <Select fullWidth value={s.mode} onChange={(e) => setS("mode", e.target.value)} renderValue={(v) => ({ full_auto: "Full auto", approve_each: "Approve each", dry_run: "Dry run" } as any)[v as string]}>
@@ -100,7 +113,7 @@ export default function Settings() {
                   const on = s.portals.includes(pt.portal);
                   return <Chip key={pt.portal} label={<Stack direction="row" spacing={0.75} alignItems="center"><Dot color={pt.status === "connected" || !pt.needs_login ? tokens.signal : pt.status === "expired" ? tokens.amber : tokens.ink3} /><span>{pt.custom ? pt.label : sourceLabel(pt.portal)}</span></Stack>}
                     onClick={() => setS("portals", on ? s.portals.filter((x: string) => x !== pt.portal) : [...s.portals, pt.portal])} variant={on ? "filled" : "outlined"}
-                    sx={{ height: 32, px: 0.5, bgcolor: on ? tokens.ink : undefined, color: on ? "#fff" : tokens.ink2, "&:hover": { bgcolor: on ? "#2B2F37" : tokens.surfaceAlt } }} />;
+                    sx={{ height: 32, px: 0.5, bgcolor: on ? tokens.inverse : undefined, color: on ? tokens.inverseText : tokens.ink2, "&:hover": { bgcolor: on ? tokens.inverse : tokens.surfaceAlt, opacity: on ? 0.9 : 1 } }} />;
                 })}
               </Stack>
             </Panel>
@@ -148,7 +161,7 @@ export default function Settings() {
             </Panel>
 
             {me?.is_admin && (
-              <Panel id="operator" title="Operator" caption="You are the admin of this instance." sx={{ borderColor: `${tokens.rose}66` }}>
+              <Panel id="operator" title="Operator" caption="You are the admin of this instance." sx={{ borderColor: mix(tokens.rose, 40) }}>
                 <FormControlLabel control={<Switch checked={flags?.paused === "1"} color="error" onChange={async (e) => { await post("/api/admin/flags", { key: "paused", value: e.target.checked ? "1" : "0" }); toast(e.target.checked ? "Global kill switch ON: no runs will start for anyone" : "Global kill switch off", e.target.checked ? "warning" : "success"); load(); refresh(); }} />}
                   label={<Opt label="Global kill switch" hint="Stops every user's runs immediately." />} />
               </Panel>
@@ -158,10 +171,10 @@ export default function Settings() {
       </Grid>
 
       <Box sx={{ position: "sticky", bottom: 16, zIndex: 3, display: "flex", justifyContent: "flex-end", pointerEvents: "none" }}>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ pointerEvents: "auto", bgcolor: tokens.ink, color: "#fff", borderRadius: 999, pl: 2, pr: 0.75, py: 0.75, boxShadow: "0 12px 32px rgba(21,23,28,.25)", transform: dirty ? "none" : "translateY(80px)", opacity: dirty ? 1 : 0, transition: "all .25s cubic-bezier(.2,.8,.2,1)" }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ pointerEvents: "auto", bgcolor: tokens.inverse, color: tokens.inverseText, borderRadius: 999, pl: 2, pr: 0.75, py: 0.75, boxShadow: "0 12px 32px rgba(21,23,28,.25)", transform: dirty ? "none" : "translateY(80px)", opacity: dirty ? 1 : 0, transition: "all .25s cubic-bezier(.2,.8,.2,1)" }}>
           <Typography variant="body2">Unsaved changes</Typography>
-          <Button size="small" sx={{ color: "#fff" }} onClick={() => setP({ ...p, submission: JSON.parse(saved) })}>Discard</Button>
-          <Button size="small" variant="contained" disabled={busy === "save"} onClick={save} sx={{ bgcolor: "#fff", color: tokens.ink, "&:hover": { bgcolor: "#eee" } }}>Save</Button>
+          <Button size="small" sx={{ color: tokens.inverseText }} onClick={() => setP({ ...p, submission: JSON.parse(saved) })}>Discard</Button>
+          <Button size="small" variant="contained" disabled={busy === "save"} onClick={save} sx={{ bgcolor: tokens.inverseText, color: tokens.inverse, "&:hover": { bgcolor: tokens.inverseText, opacity: 0.9 } }}>Save</Button>
         </Stack>
       </Box>
     </Stack>

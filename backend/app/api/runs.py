@@ -98,7 +98,12 @@ def set_status(aid: int, body: StatusIn, user: User = Depends(current_user), db:
     a = db.get(Application, aid)
     if not a or a.user_id != user.id:
         raise HTTPException(404)
-    a.move(body.status, f"manual: {body.note}".strip(": "))
+    before = a.status
+    moved = a.move(body.status, f"manual: {body.note}".strip(": "))
+    if not moved and before != body.status:
+        # Outcome statuses are one-way: once a recruiter has replied, the record cannot be
+        # rewound by dragging a card back. Say so instead of silently ignoring the request.
+        raise HTTPException(409, f"{before} cannot move back to {body.status}; outcome statuses only move forward")
     db.commit()
     return _ser_app(a)
 

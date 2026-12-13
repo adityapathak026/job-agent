@@ -16,7 +16,7 @@ const KIND: Record<string, { label: string; color: string; soft: string; blurb: 
   question: { label: "Answer", color: tokens.violet, soft: tokens.violetSoft, blurb: "A form asked something your profile does not cover. Your answer is saved and reused." },
   login:    { label: "Log in", color: tokens.amber, soft: tokens.amberSoft, blurb: "A portal session expired. Log in through the remote browser." },
   captcha:  { label: "Captcha", color: tokens.amber, soft: tokens.amberSoft, blurb: "A captcha appeared mid-application." },
-  setup:    { label: "Set up", color: tokens.ink3, soft: "#F0EFEA", blurb: "Something is missing before the agent can run unattended." },
+  setup:    { label: "Set up", color: tokens.ink3, soft: tokens.muted, blurb: "Something is missing before the agent can run unattended." },
 };
 
 export default function Tasks() {

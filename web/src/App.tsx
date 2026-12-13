@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Avatar, Badge, Box, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Stack, Tooltip, Typography, useMediaQuery } from "@mui/material";
-import { alpha } from "@mui/material/styles";
 import GridViewRoundedIcon from "@mui/icons-material/GridViewRounded";
 import ViewKanbanRoundedIcon from "@mui/icons-material/ViewKanbanRounded";
 import TaskAltRoundedIcon from "@mui/icons-material/TaskAltRounded";
@@ -11,8 +10,12 @@ import PersonRoundedIcon from "@mui/icons-material/PersonRounded";
 import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
+import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
+import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
+import BrightnessAutoRoundedIcon from "@mui/icons-material/BrightnessAutoRounded";
 import { setToken, token } from "./api";
-import { fonts, tokens } from "./theme";
+import { fonts, mix, tokens } from "./theme";
+import { useThemeMode } from "./components/ThemeMode";
 import { AppProvider, useApp } from "./components/AppContext";
 import { Dot } from "./components/ui";
 import Login from "./pages/Login";
@@ -41,7 +44,7 @@ function Brand() {
   const color = state === "working" ? tokens.signal : state === "paused" ? tokens.amber : tokens.ink3;
   return (
     <Stack direction="row" spacing={1.25} alignItems="center" sx={{ px: 2.5, py: 2.25 }}>
-      <Box sx={{ width: 30, height: 30, borderRadius: 2, bgcolor: tokens.ink, color: "#fff", display: "grid", placeItems: "center", fontFamily: fonts.display, fontWeight: 700, fontSize: 15, letterSpacing: "-0.04em" }}>ja</Box>
+      <Box sx={{ width: 30, height: 30, borderRadius: 2, bgcolor: tokens.inverse, color: tokens.inverseText, display: "grid", placeItems: "center", fontFamily: fonts.display, fontWeight: 700, fontSize: 15, letterSpacing: "-0.04em" }}>ja</Box>
       <Box sx={{ flex: 1 }}>
         <Typography sx={{ fontFamily: fonts.display, fontWeight: 600, fontSize: 15, lineHeight: 1.1, letterSpacing: "-0.01em" }}>Job Agent</Typography>
         <Stack direction="row" spacing={0.75} alignItems="center"><Dot color={color} pulse={state === "working"} /><Typography variant="caption">{state === "working" ? "working" : state === "paused" ? "paused" : "idle"}</Typography></Stack>
@@ -53,6 +56,8 @@ function Brand() {
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const loc = useLocation(); const nav = useNavigate();
   const { tasks, me } = useApp();
+  const { mode, cycle } = useThemeMode();
+  const ModeIcon = mode === "dark" ? DarkModeRoundedIcon : mode === "light" ? LightModeRoundedIcon : BrightnessAutoRoundedIcon;
   return (
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column", bgcolor: tokens.surfaceAlt }}>
       <Brand />
@@ -61,7 +66,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           const active = loc.pathname === n.to;
           return (
             <ListItemButton key={n.to} selected={active} onClick={() => { nav(n.to); onNavigate?.(); }}
-              sx={{ mb: 0.25, py: 0.9, color: active ? tokens.ink : tokens.ink2, "&.Mui-selected": { bgcolor: alpha(tokens.ink, 0.06), "&:hover": { bgcolor: alpha(tokens.ink, 0.08) } }, "&:hover": { bgcolor: alpha(tokens.ink, 0.04) } }}>
+              sx={{ mb: 0.25, py: 0.9, color: active ? tokens.ink : tokens.ink2, "&.Mui-selected": { bgcolor: mix(tokens.ink, 6), "&:hover": { bgcolor: mix(tokens.ink, 8) } }, "&:hover": { bgcolor: mix(tokens.ink, 4) } }}>
               <ListItemIcon sx={{ minWidth: 32, color: active ? tokens.ink : tokens.ink3 }}>{n.icon}</ListItemIcon>
               <ListItemText primary={n.label} primaryTypographyProps={{ fontSize: "0.875rem", fontWeight: active ? 600 : 500 }} />
               {n.to === "/tasks" && tasks.length > 0 && <Badge badgeContent={tasks.length} color="warning" sx={{ mr: 1.5, "& .MuiBadge-badge": { fontFamily: fonts.mono, fontWeight: 600 } }} />}
@@ -75,6 +80,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>{me?.name || "You"}</Typography>
           <Typography variant="caption" noWrap display="block">{me?.email}</Typography>
         </Box>
+        <Tooltip title={`Theme: ${mode}. Click to switch`}><IconButton size="small" onClick={cycle} aria-label="switch theme"><ModeIcon fontSize="small" /></IconButton></Tooltip>
         <Tooltip title="Sign out"><IconButton size="small" onClick={() => { setToken(null); location.href = "/login"; }}><LogoutRoundedIcon fontSize="small" /></IconButton></Tooltip>
       </Stack>
     </Box>

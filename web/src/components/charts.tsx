@@ -3,7 +3,7 @@ import { Box, Stack, Typography } from "@mui/material";
 import { fonts, tokens } from "../theme";
 
 /** Two fixed series colours (validated for CVD separation): discovered = blue, applied = teal. */
-export const SERIES = { discovered: "#2457C5", applied: "#0B8F72" };
+export const SERIES = { discovered: tokens.seriesA, applied: tokens.seriesB };
 
 type Day = { day: string; discovered: number; applied: number };
 
@@ -29,7 +29,7 @@ export function DailyBars({ days, height = 140 }: { days: Day[]; height?: number
           </Box>
         ))}
         {hover !== null && days[hover] && (
-          <Box sx={{ position: "absolute", bottom: "100%", left: `clamp(0%, calc(${(hover + 0.5) * w}% - 70px), calc(100% - 140px))`, mb: 0.5, bgcolor: tokens.ink, color: "#fff", borderRadius: 1.5, px: 1.25, py: 0.75, fontSize: 12, width: 140, pointerEvents: "none", boxShadow: "0 8px 24px rgba(0,0,0,.18)" }}>
+          <Box sx={{ position: "absolute", bottom: "100%", left: `clamp(0%, calc(${(hover + 0.5) * w}% - 70px), calc(100% - 140px))`, mb: 0.5, bgcolor: tokens.inverse, color: tokens.inverseText, borderRadius: 1.5, px: 1.25, py: 0.75, fontSize: 12, width: 140, pointerEvents: "none", boxShadow: "0 8px 24px rgba(0,0,0,.18)" }}>
             <Box sx={{ fontWeight: 600, mb: 0.25 }}>{label(days[hover].day)}</Box>
             <Box sx={{ display: "flex", justifyContent: "space-between" }}><span>Discovered</span><Box component="span" sx={{ fontFamily: fonts.mono }}>{days[hover].discovered}</Box></Box>
             <Box sx={{ display: "flex", justifyContent: "space-between" }}><span>Applied</span><Box component="span" sx={{ fontFamily: fonts.mono }}>{days[hover].applied}</Box></Box>

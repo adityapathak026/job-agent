@@ -28,10 +28,10 @@ export default function Login() {
   };
   return (
     <Box sx={{ minHeight: "100vh", display: "grid", gridTemplateColumns: { xs: "1fr", md: "1.1fr 1fr" } }}>
-      <Box sx={{ display: { xs: "none", md: "flex" }, flexDirection: "column", justifyContent: "space-between", p: 6, bgcolor: tokens.ink, color: "#fff", position: "relative", overflow: "hidden" }}>
-        <Box sx={{ position: "absolute", inset: 0, backgroundImage: `radial-gradient(circle at 20% 20%, ${tokens.signal}33, transparent 45%), radial-gradient(circle at 80% 90%, #2457C533, transparent 40%)` }} />
+      <Box sx={{ display: { xs: "none", md: "flex" }, flexDirection: "column", justifyContent: "space-between", p: 6, bgcolor: "#15171C", color: "#fff", position: "relative", overflow: "hidden" }}>
+        <Box sx={{ position: "absolute", inset: 0, backgroundImage: `radial-gradient(circle at 20% 20%, rgba(14,124,102,0.2), transparent 45%), radial-gradient(circle at 80% 90%, #2457C533, transparent 40%)` }} />
         <Stack direction="row" spacing={1.25} alignItems="center" sx={{ position: "relative" }}>
-          <Box sx={{ width: 34, height: 34, borderRadius: 2, bgcolor: "#fff", color: tokens.ink, display: "grid", placeItems: "center", fontFamily: fonts.display, fontWeight: 700, letterSpacing: "-0.04em" }}>ja</Box>
+          <Box sx={{ width: 34, height: 34, borderRadius: 2, bgcolor: "#fff", color: "#15171C", display: "grid", placeItems: "center", fontFamily: fonts.display, fontWeight: 700, letterSpacing: "-0.04em" }}>ja</Box>
           <Typography sx={{ fontFamily: fonts.display, fontWeight: 600 }}>Job Agent</Typography>
         </Stack>
         <Box sx={{ position: "relative", maxWidth: 520 }}>
@@ -39,7 +39,7 @@ export default function Login() {
           <Stack spacing={2.5}>
             {POINTS.map(([h, b], i) => (
               <Box key={h} sx={{ display: "flex", gap: 2, animation: `rise .5s ease ${150 + i * 90}ms both` }}>
-                <Typography sx={{ fontFamily: fonts.mono, color: tokens.signal, fontSize: 13, pt: 0.4 }}>0{i + 1}</Typography>
+                <Typography sx={{ fontFamily: fonts.mono, color: "#2FB58F", fontSize: 13, pt: 0.4 }}>0{i + 1}</Typography>
                 <Box><Typography sx={{ fontWeight: 600 }}>{h}</Typography><Typography variant="body2" sx={{ color: "#B8BCC6" }}>{b}</Typography></Box>
               </Box>
             ))}

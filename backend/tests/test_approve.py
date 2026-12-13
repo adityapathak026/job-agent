@@ -56,3 +56,20 @@ def test_declining_an_email_task_keeps_the_application():
     assert rec.status == "skipped"
     assert a.status == "applied"
     assert t.resolved is True
+
+
+def test_manual_status_refuses_backward_outcome_moves():
+    from fastapi import HTTPException
+    from app.api.runs import StatusIn, set_status
+    db, u, a = _db()
+    set_status(a.id, StatusIn(status="applied"), user=u, db=db)
+    set_status(a.id, StatusIn(status="interviewing"), user=u, db=db)
+    assert a.status == "interviewing"
+    try:
+        set_status(a.id, StatusIn(status="applied"), user=u, db=db)
+        assert False, "expected 409"
+    except HTTPException as e:
+        assert e.status_code == 409
+    assert a.status == "interviewing"
+    set_status(a.id, StatusIn(status="offer"), user=u, db=db)
+    assert a.status == "offer"

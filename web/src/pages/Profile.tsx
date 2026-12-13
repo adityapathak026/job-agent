@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, Grid, LinearProgress, Stack, TextField, Tooltip, Typography } from "@mui/material";
 import UploadFileRoundedIcon from "@mui/icons-material/UploadFileRounded";
 import { api, del, post, put } from "../api";
-import { tokens } from "../theme";
+import { mix, tokens } from "../theme";
 import { useToast } from "../components/Toast";
 import { PageHeader, Panel, SkeletonRows } from "../components/ui";
 
@@ -178,15 +178,15 @@ export default function ProfilePage() {
         {!facts.length && <Typography variant="body2" color="text.secondary">None yet.</Typography>}
       </Panel>
 
-      <Panel sx={{ borderColor: `${tokens.amber}66` }}>
+      <Panel sx={{ borderColor: mix(tokens.amber, 40) }}>
         <FormControlLabel control={<Checkbox checked={!!p.accepted_automation_risk} onChange={(e) => set("accepted_automation_risk", e.target.checked)} />}
           label={<Typography variant="body2">I understand that LinkedIn, Indeed and Naukri prohibit automated applications in their terms and that my accounts may be restricted. The agent paces itself and caps applications, but it cannot remove this risk. I accept it.</Typography>} />
       </Panel>
       <Box sx={{ position: "sticky", bottom: 16, zIndex: 3, display: "flex", justifyContent: "flex-end", pointerEvents: "none" }}>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ pointerEvents: "auto", bgcolor: tokens.ink, color: "#fff", borderRadius: 999, pl: 2, pr: 0.75, py: 0.75, boxShadow: "0 12px 32px rgba(21,23,28,.25)", transform: dirty ? "none" : "translateY(80px)", opacity: dirty ? 1 : 0, transition: "all .25s cubic-bezier(.2,.8,.2,1)" }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ pointerEvents: "auto", bgcolor: tokens.inverse, color: tokens.inverseText, borderRadius: 999, pl: 2, pr: 0.75, py: 0.75, boxShadow: "0 12px 32px rgba(21,23,28,.25)", transform: dirty ? "none" : "translateY(80px)", opacity: dirty ? 1 : 0, transition: "all .25s cubic-bezier(.2,.8,.2,1)" }}>
           <Typography variant="body2">Unsaved changes</Typography>
-          <Button size="small" sx={{ color: "#fff" }} onClick={() => setP(JSON.parse(saved))}>Discard</Button>
-          <Button size="small" variant="contained" onClick={save} sx={{ bgcolor: "#fff", color: tokens.ink, "&:hover": { bgcolor: "#eee" } }}>Save</Button>
+          <Button size="small" sx={{ color: tokens.inverseText }} onClick={() => setP(JSON.parse(saved))}>Discard</Button>
+          <Button size="small" variant="contained" onClick={save} sx={{ bgcolor: tokens.inverseText, color: tokens.inverse, "&:hover": { bgcolor: tokens.inverseText, opacity: 0.9 } }}>Save</Button>
         </Stack>
       </Box>
     </Stack>

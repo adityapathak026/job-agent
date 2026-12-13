@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, Chip, Collapse, IconButton, Stack, Tooltip, Typography } from "@mui/material";
-import { alpha } from "@mui/material/styles";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import PauseRoundedIcon from "@mui/icons-material/PauseRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { Link } from "react-router-dom";
 import { api, post } from "../api";
-import { fonts, tokens } from "../theme";
+import { fonts, mix, tokens } from "../theme";
 import { Dot, timeAgo } from "./ui";
 import { useToast } from "./Toast";
 import { useApp } from "./AppContext";
@@ -71,7 +70,7 @@ export default function AgentPulse({ compact = false }: { compact?: boolean }) {
   const canRun = !s.running && !paused;
 
   return (
-    <Box sx={{ border: `1px solid ${state === "working" ? alpha(tokens.signal, 0.35) : tokens.line}`, borderRadius: 3, bgcolor: state === "working" ? alpha(tokens.signalSoft, 0.55) : tokens.surface, p: 2, transition: "all .3s ease" }}>
+    <Box sx={{ border: `1px solid ${state === "working" ? mix(tokens.signal, 35) : tokens.line}`, borderRadius: 3, bgcolor: state === "working" ? mix(tokens.signalSoft, 55) : tokens.surface, p: 2, transition: "all .3s ease" }}>
       <Stack direction="row" spacing={1.5} alignItems="center">
         <Dot color={color} pulse={state === "working"} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -108,7 +107,7 @@ export default function AgentPulse({ compact = false }: { compact?: boolean }) {
               </Stack>
             ))}
           </Stack>
-          <Box ref={feedRef} sx={{ bgcolor: tokens.ink, color: "#D7DAE0", borderRadius: 2, p: 1.5, maxHeight: 168, overflow: "auto", fontFamily: fonts.mono, fontSize: 12, lineHeight: 1.6 }}>
+          <Box ref={feedRef} sx={{ bgcolor: tokens.code, color: tokens.codeText, borderRadius: 2, p: 1.5, maxHeight: 168, overflow: "auto", fontFamily: fonts.mono, fontSize: 12, lineHeight: 1.6 }}>
             {tail.length ? tail.map((l, i) => <Box key={i} sx={{ opacity: 0.55 + (i / tail.length) * 0.45, animation: "rise .3s ease both" }}>{humanize(l)}</Box>) : <Box sx={{ opacity: 0.6 }}>Opening the browser…</Box>}
           </Box>
           <Typography variant="caption" sx={{ display: "block", mt: 1 }}>Live from the run log. <Link to="/runs" style={{ color: "inherit" }}>Full log on Runs →</Link></Typography>

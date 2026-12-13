@@ -73,7 +73,7 @@ export default function Runs() {
                       {!detail ? <SkeletonRows rows={3} height={20} /> : tab === "report" ? (
                         <Stack spacing={0.5}>{(detail.report || "(no report yet)").split("\n").map((l: string, j: number) => <Typography key={j} variant="body2" sx={{ fontFamily: fonts.mono, fontSize: 13 }}>{l}</Typography>)}</Stack>
                       ) : (
-                        <Box sx={{ bgcolor: tokens.ink, color: "#D7DAE0", borderRadius: 2, p: 2, maxHeight: 480, overflow: "auto", fontFamily: fonts.mono, fontSize: 12, lineHeight: 1.6 }}>
+                        <Box sx={{ bgcolor: tokens.code, color: tokens.codeText, borderRadius: 2, p: 2, maxHeight: 480, overflow: "auto", fontFamily: fonts.mono, fontSize: 12, lineHeight: 1.6 }}>
                           {logLines.length ? logLines.map((l: string, j: number) => {
                             const warn = /failed|exception|error|timed out|aborted/i.test(l), good = /: applied|confirmation seen|sent \(/i.test(l);
                             return <Box key={j} sx={{ color: warn ? "#FCA5A5" : good ? "#86EFAC" : undefined, whiteSpace: "pre-wrap" }}>{l}</Box>;

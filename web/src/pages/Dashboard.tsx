@@ -169,7 +169,7 @@ export default function Dashboard() {
       {stats && (Object.keys(stats.applied_by_source).length > 0 || Object.values(stats.scores).some((v: any) => v > 0)) && (
         <Grid container spacing={2}>
           <Grid item xs={12} md={6}><Panel title="Applications by source"><HBars rows={Object.entries(stats.applied_by_source).sort((a: any, b: any) => b[1] - a[1]).map(([k, v]: any) => ({ label: sourceLabel(k), value: v, key: k }))} /></Panel></Grid>
-          <Grid item xs={12} md={6}><Panel title="Match scores" caption="How the agent rated everything it found. It applies above your threshold only."><HBars color="#2457C5" rows={Object.entries(stats.scores).map(([k, v]: any) => ({ label: k, value: v }))} /></Panel></Grid>
+          <Grid item xs={12} md={6}><Panel title="Match scores" caption="How the agent rated everything it found. It applies above your threshold only."><HBars color={tokens.seriesA} rows={Object.entries(stats.scores).map(([k, v]: any) => ({ label: k, value: v }))} /></Panel></Grid>
         </Grid>
       )}
 

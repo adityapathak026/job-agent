@@ -1,11 +1,10 @@
 import { ReactNode } from "react";
 import { Box, Card, CardContent, Chip, Skeleton, Stack, Tooltip, Typography } from "@mui/material";
-import { alpha } from "@mui/material/styles";
-import { fonts, tokens } from "../theme";
+import { fonts, mix, tokens } from "../theme";
 
 /* ---------- status vocabulary: one place, used by chips, kanban, timeline ---------- */
 export const STATUS_META: Record<string, { label: string; color: string; soft: string; group: "queue" | "live" | "done" | "closed" }> = {
-  discovered:   { label: "Discovered",   color: tokens.ink3,   soft: "#F0EFEA",        group: "queue" },
+  discovered:   { label: "Discovered",   color: tokens.ink3,   soft: tokens.muted,        group: "queue" },
   shortlisted:  { label: "Shortlisted",  color: tokens.sky,    soft: tokens.skySoft,   group: "queue" },
   applying:     { label: "Applying",     color: tokens.sky,    soft: tokens.skySoft,   group: "queue" },
   needs_human:  { label: "Needs you",    color: tokens.amber,  soft: tokens.amberSoft, group: "queue" },
@@ -15,14 +14,14 @@ export const STATUS_META: Record<string, { label: string; color: string; soft: s
   interviewing: { label: "Interviewing", color: tokens.violet, soft: tokens.violetSoft, group: "live" },
   offer:        { label: "Offer",        color: tokens.signal, soft: tokens.signalSoft, group: "done" },
   rejected:     { label: "Rejected",     color: tokens.rose,   soft: tokens.roseSoft,  group: "closed" },
-  skipped:      { label: "Skipped",      color: tokens.ink3,   soft: "#F0EFEA",        group: "closed" },
-  expired:      { label: "Expired",      color: tokens.ink3,   soft: "#F0EFEA",        group: "closed" },
+  skipped:      { label: "Skipped",      color: tokens.ink3,   soft: tokens.muted,        group: "closed" },
+  expired:      { label: "Expired",      color: tokens.ink3,   soft: tokens.muted,        group: "closed" },
 };
-export const statusMeta = (s: string) => STATUS_META[s] || { label: s, color: tokens.ink3, soft: "#F0EFEA", group: "closed" as const };
+export const statusMeta = (s: string) => STATUS_META[s] || { label: s, color: tokens.ink3, soft: tokens.muted, group: "closed" as const };
 
 export function StatusChip({ status, size = "small" }: { status: string; size?: "small" | "medium" }) {
   const m = statusMeta(status);
-  return <Chip size={size} label={m.label} sx={{ bgcolor: m.soft, color: m.color, border: `1px solid ${alpha(m.color, 0.25)}`, fontWeight: 600 }} />;
+  return <Chip size={size} label={m.label} sx={{ bgcolor: m.soft, color: m.color, border: `1px solid ${mix(m.color, 25)}`, fontWeight: 600 }} />;
 }
 
 export const SOURCE_LABEL: Record<string, string> = { linkedin: "LinkedIn", naukri: "Naukri", shine: "Shine", indeed: "Indeed", wellfound: "Wellfound", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", email: "E-mail thread" };

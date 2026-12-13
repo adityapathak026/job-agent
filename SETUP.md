@@ -194,6 +194,8 @@ Anything the agent refused to guess becomes a task here. When several approvals 
 
 ## 11b. Check what was actually submitted
 
+**Pipeline** has a table and a board view (toggle top right). On the board you can drag a card into another column to set its status by hand, for example when a recruiter called you directly; outcome stages only move forward, so a rejected or interviewing card cannot be dragged back. Light, dark or system theme is under **Settings → Appearance** or the moon/sun button at the bottom of the sidebar.
+
 Open **Pipeline**, filter by **applied**, and click a row. The **Submission summary** shows where it went (portal, company career page or e-mail), when, which résumé, every answer typed into the form, the confirmation sentence the page showed, and the before/after screenshots. A **confirmed** chip means the page itself acknowledged the submission; **unconfirmed** means submit was clicked but no acknowledgement text was seen, so check the screenshot and the portal's applied list.
 
 ## 12. Pausing and stopping
