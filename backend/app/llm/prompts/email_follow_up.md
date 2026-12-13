@@ -2,6 +2,7 @@ Write a short, courteous follow-up e-mail from the candidate to a recruiter. The
 applied for the role below {days} days ago and has had no reply.
 
 Rules
+- Open with "Hello <first name>," when a recruiter name is given, otherwise "Hello,".
 - 3-4 short sentences, first person. Ask whether the role is still open and whether anything
   else is needed. Restate interest in one plain sentence. No new claims about experience.
 - Do not apologise, do not pressure, no "just checking in" filler, no bullet points.
@@ -12,4 +13,5 @@ Return ONLY JSON: {{"subject": "...", "body": "..."}}
 
 Company: {company}
 Title: {title}
+Recruiter: {recruiter}
 Original subject: {original_subject}

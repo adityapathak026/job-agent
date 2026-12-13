@@ -248,10 +248,10 @@ def follow_up_template(prof: Profile, company: str, title: str, original_subject
 
 
 async def draft_follow_up(prof: Profile, facts: list[tuple[str, str]], company: str, title: str,
-                          original_subject: str, days_since: int) -> tuple[str, str, str]:
+                          original_subject: str, days_since: int, recruiter: str = "") -> tuple[str, str, str]:
     from app.core.answers import _grounding
     try:
-        res = await router.complete(prompts.load("email_follow_up").format(company=company, title=title,
+        res = await router.complete(prompts.load("email_follow_up").format(company=company, title=title, recruiter=recruiter or "(unknown)",
                                     original_subject=original_subject or "(applied through the company's form)",
                                     days=days_since), system=_grounding(prof, facts), want_json=True,
                                     max_tokens=400, temperature=0.3)

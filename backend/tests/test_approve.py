@@ -41,3 +41,18 @@ def test_email_approval_without_account_is_recorded_not_sent():
     assert res["approve"] is True and "no e-mail account" in res["error"]
     assert rec.status == "failed"
     assert a.status == "needs_human"  # nothing went out, so nothing is marked applied
+
+
+def test_declining_an_email_task_keeps_the_application():
+    from app.api.runs import resolve, Resolve
+    db, u, a = _db()
+    a.status = "applied"
+    rec = OutboundEmail(user_id=u.id, application_id=a.id, to_addr="hr@acme.com", subject="s", body="b", status="awaiting_approval", kind="follow_up")
+    db.add(rec); db.flush()
+    t = HumanTask(user_id=u.id, kind="review", title="Approve follow-up #1: Acme — Frontend",
+                  payload={"email": {"to": "hr@acme.com", "outbound_id": rec.id, "kind": "follow_up"}}, application_id=a.id)
+    db.add(t); db.flush()
+    resolve(t.id, Resolve(approve=False), user=u, db=db)
+    assert rec.status == "skipped"
+    assert a.status == "applied"
+    assert t.resolved is True

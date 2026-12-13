@@ -142,6 +142,14 @@ def resolve(tid: int, body: Resolve, user: User = Depends(current_user), db: Ses
         elif body.done and app and (t.payload or {}).get("url") and "manual" in t.title.lower():
             app.move("applied", "applied manually by user")
             t.resolution = {"manual": True}
+        elif (t.payload or {}).get("email"):
+            # Declining an e-mail only drops that draft; the application itself stands.
+            rec = db.get(OutboundEmail, (t.payload["email"].get("outbound_id") or 0))
+            if rec:
+                rec.status, rec.error = "skipped", "declined by user"
+            if app:
+                app.move(app.status, f"e-mail to {t.payload['email'].get('to', '')} declined")
+            t.resolution = {"approve": False}
         else:
             if app:
                 app.move("skipped", "declined by user")
