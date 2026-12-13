@@ -52,8 +52,8 @@ export async function login(email: string, password: string) {
   return j;
 }
 
-export async function register(email: string, password: string, name: string) {
-  const j = await post("/api/auth/register", { email, password, name });
+export async function register(email: string, password: string, name: string, invite_code = "") {
+  const j = await post("/api/auth/register", { email, password, name, invite_code });
   setToken(j.access_token);
   return j;
 }

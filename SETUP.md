@@ -48,6 +48,7 @@ Open `.env` in any editor and fill these in. Everything else can stay as is.
 | `ENCRYPTION_KEY` | Encrypts Gmail tokens at rest | `python3 -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` (if that errors, run `pip install cryptography` first, or skip it until you use Gmail) |
 | `OPENROUTER_API_KEY` | Free LLM tier for scoring and drafting | Sign up at https://openrouter.ai, then Keys → Create key. Free models need no credit card. |
 | `ANTHROPIC_API_KEY` | Optional. Claude as fallback and for unfamiliar application forms | https://console.anthropic.com → API keys. Costs money per use. Leave empty to run on the free tier only. |
+| `INVITE_CODE` | Optional. Makes registration invite-only | Any word or phrase you choose. The first account (yours, the admin) never needs it; everyone after does. **Set this before putting the server on the internet.** |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Optional. Lets the agent read your Gmail (read-only) to detect rejections and interview invites | See step 8. Skip for now. |
 
 Never commit `.env`. It is already in `.gitignore`.
@@ -88,7 +89,9 @@ The dashboard has its own login, separate from any job portal.
 2. **The first account created becomes the admin.** The admin can see all users and flip the global pause switch. If you are running this just for yourself, that is you.
 3. You are now logged in. Sessions last 7 days, then you log in again with the same email and password.
 
-Other people on the same instance (family, friends) register their own accounts the same way. Each account has its own profile, résumé, portal sessions and application history. If you do not want open registration, run the instance on `localhost` or behind a firewall so only you can reach it.
+Other people on the same instance (family, friends) register their own accounts the same way. Each account has its own profile, résumé, portal sessions and application history.
+
+**Keeping strangers out:** set `INVITE_CODE` in `.env` (step 3). The Create account tab then shows an **Invite code** field, and registration is refused without the right code. Your own first account is exempt, so you can set the code before you register. Share the code only with people you want on your server.
 
 ## 6. Upload your résumé and fill your profile
 
@@ -170,7 +173,7 @@ For a cycle that runs even when your laptop is closed, use a small VPS (2 vCPU, 
 2. Set `BASE_URL=https://your-domain.example` in `.env` and use the same host in the Gmail redirect URI.
 3. Put a reverse proxy with HTTPS in front of port 8000, e.g. [Caddy](https://caddyserver.com): a two-line `Caddyfile` of `your-domain.example { reverse_proxy localhost:8000 }` gets you automatic TLS.
 4. `docker compose up -d --build`.
-5. Register your account **immediately** so you hold the admin seat, then restrict access (firewall, VPN or Caddy basic-auth) if you do not want strangers registering.
+5. Make sure `INVITE_CODE` is set in `.env` **before** starting, then register your account immediately so you hold the admin seat. Anyone else needs the invite code to register. A firewall or VPN in front is still a good idea.
 
 ## Troubleshooting
 

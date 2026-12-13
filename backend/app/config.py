@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     secret_key: str = Field(default="dev-only-change-me", description="JWT signing key")
     encryption_key: str = Field(default="", description="Fernet key for OAuth tokens at rest")
     access_token_minutes: int = 60 * 24 * 7
+    invite_code: str = ""  # when set, registration (after the first admin) requires it
 
     # LLM tiers
     openrouter_api_key: str = ""

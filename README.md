@@ -44,7 +44,8 @@ cp .env.example .env                              # set SECRET_KEY, ENCRYPTION_K
 ./run.sh                                          # macOS: pulls keys from Keychain; elsewhere run uvicorn directly
 ```
 
-Open http://localhost:8000 — the first account created is the admin.
+Open http://localhost:8000 — the first account created is the admin. Set `INVITE_CODE` in `.env` before
+exposing the server to the internet; registration is then refused without it (the first account is exempt).
 
 ## Run with Docker
 
