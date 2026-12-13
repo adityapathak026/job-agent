@@ -1,127 +1,169 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, CardContent, Checkbox, Chip, FormControlLabel, Grid, LinearProgress, MenuItem, Select, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, Grid, MenuItem, Select, Stack, Switch, TextField, Typography } from "@mui/material";
 import { api, del, post, put } from "../api";
+import { tokens } from "../theme";
+import { useApp } from "../components/AppContext";
+import { useToast } from "../components/Toast";
+import { Dot, PageHeader, Panel, SkeletonRows, sourceLabel } from "../components/ui";
+
+const SECTIONS = [["autonomy", "Autonomy"], ["followups", "Follow-ups"], ["portals", "Portals"], ["sending", "Sending e-mail"], ["gmail", "Gmail"]];
 
 export default function Settings() {
+  const toast = useToast();
+  const { refresh } = useApp();
   const [p, setP] = useState<any>(null);
+  const [saved, setSaved] = useState<string>("");
   const [portals, setPortals] = useState<any[]>([]);
   const [gmail, setGmail] = useState<any>(null);
   const [mail, setMail] = useState<any>(null);
   const [acct, setAcct] = useState({ host: "smtp.gmail.com", port: 587, username: "", password: "", from_name: "" });
   const [me, setMe] = useState<any>(null);
   const [flags, setFlags] = useState<any>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [allowSend, setAllowSend] = useState(true);
   const [showSmtp, setShowSmtp] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const qs = new URLSearchParams(location.search);
-  const [msg, setMsg] = useState(qs.get("gmail") === "connected" ? "Gmail connected." : qs.get("gmail") === "error" ? `Gmail connection failed: ${qs.get("reason") || "unknown error"}` : "");
   const load = async () => {
-    setP((await api("/api/profile")).profile); setGmail(await api("/api/gmail/status")); setMail(await api("/api/email/account"));
-    setPortals(await api("/api/portals")); const m = await api("/api/auth/me"); setMe(m);
-    if (m.is_admin) setFlags(await api("/api/admin/flags").catch(() => null));
+    const prof = (await api("/api/profile")).profile; setP(prof); setSaved(JSON.stringify(prof.submission));
+    setGmail(await api("/api/gmail/status")); setMail(await api("/api/email/account")); setPortals(await api("/api/portals"));
+    const m = await api("/api/auth/me"); setMe(m); if (m.is_admin) setFlags(await api("/api/admin/flags").catch(() => null));
   };
-  useEffect(() => { load(); }, []);
-  if (!p) return <LinearProgress />;
+  useEffect(() => {
+    load();
+    if (qs.get("gmail") === "connected") toast("Gmail connected.");
+    if (qs.get("gmail") === "error") toast(`Gmail connection failed: ${qs.get("reason") || "unknown error"}`, "error");
+    if (qs.get("gmail")) history.replaceState(null, "", "/settings");
+  }, []);
+  if (!p) return <Stack spacing={2}><PageHeader title="Settings" /><SkeletonRows rows={4} height={120} /></Stack>;
   const s = p.submission;
+  const dirty = JSON.stringify(s) !== saved;
   const setS = (k: string, v: any) => setP({ ...p, submission: { ...s, [k]: v } });
-  const save = async () => { try { await put("/api/profile", p); setMsg("Saved."); } catch (e: any) { setMsg(e.message); } };
-  const saveMail = async () => {
-    setBusy(true); setMsg("");
-    try { const r = await post("/api/email/account", acct); setMsg(`E-mail account verified and saved: ${r.from_addr}`); setAcct({ ...acct, password: "" }); load(); }
-    catch (e: any) { setMsg(e.message); }
-    setBusy(false);
+  const save = async () => { setBusy("save"); try { const r = await put("/api/profile", p); setP(r.profile); setSaved(JSON.stringify(r.profile.submission)); toast("Settings saved"); refresh(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); } };
+  const saveMail = async () => { setBusy("mail"); try { const r = await post("/api/email/account", acct); toast(`E-mail account verified: ${r.from_addr}`); setAcct({ ...acct, password: "" }); load(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); } };
+  const sync = async () => {
+    setSyncing(true);
+    try {
+      const r = await post("/api/gmail/triage");
+      const i = r.inbox || {}, ss = r.mail?.sent_sync || {}, f = r.mail?.follow_ups || {};
+      toast(r.inbox ? `Mail synced · ${i.mails ?? 0} inbox mails, ${i.updated ?? 0} updated · ${ss.matched ?? 0} of your sent mails matched${ss.new_applications ? `, ${ss.new_applications} new application${ss.new_applications === 1 ? "" : "s"}` : ""} · follow-ups: ${f.sent ?? 0} sent, ${f.awaiting ?? 0} awaiting you${f.replied ? `, ${f.replied} already replied` : ""}` : `Older server build: ${JSON.stringify(r)}`, "info");
+      refresh(); load();
+    } catch (e: any) { toast(e.message, "error"); } finally { setSyncing(false); }
   };
+  const Opt = ({ label, hint }: { label: string; hint: string }) => <Box><Typography variant="body2">{label}</Typography><Typography variant="caption">{hint}</Typography></Box>;
 
   return (
-    <Stack spacing={2}>
-      <Typography variant="h5" fontWeight={700}>Settings</Typography>
-      {msg && <Alert severity="info" onClose={() => setMsg("")}>{msg}</Alert>}
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Autonomy</Typography>
-        <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} md={4}>
-            <Select fullWidth size="small" value={s.mode} onChange={(e) => setS("mode", e.target.value)}>
-              <MenuItem value="full_auto">Full auto — submit without asking (hard stops still enforced)</MenuItem>
-              <MenuItem value="approve_each">Approve each — fill, then wait for my approval</MenuItem>
-              <MenuItem value="dry_run">Dry run — do everything except submit</MenuItem>
-            </Select>
-          </Grid>
-          <Grid item xs={6} md={2}><TextField fullWidth size="small" type="number" label="Daily application cap" value={s.daily_cap} onChange={(e) => setS("daily_cap", Number(e.target.value))} /></Grid>
-          <Grid item xs={6} md={2}><TextField fullWidth size="small" type="number" label="Score threshold (0-100)" value={s.score_threshold} onChange={(e) => setS("score_threshold", Number(e.target.value))} /></Grid>
-          <Grid item xs={12} md={4}>
-            <Select fullWidth size="small" value={s.email_applications || "fallback"} onChange={(e) => setS("email_applications", e.target.value)}>
-              <MenuItem value="off">E-mail recruiters: never</MenuItem>
-              <MenuItem value="fallback">E-mail recruiters: only when no form could be submitted</MenuItem>
-              <MenuItem value="always">E-mail recruiters: whenever a posting lists an address</MenuItem>
-            </Select>
-          </Grid>
-          <Grid item xs={12} md={3}>
-            <FormControlLabel control={<Checkbox checked={s.follow_up_enabled !== false} onChange={(e) => setS("follow_up_enabled", e.target.checked)} />} label="Follow up with recruiters who don't reply" />
-          </Grid>
-          <Grid item xs={6} md={2}><TextField fullWidth size="small" type="number" label="Follow up after (days)" value={s.follow_up_days ?? 2} onChange={(e) => setS("follow_up_days", Number(e.target.value))} disabled={s.follow_up_enabled === false} /></Grid>
-          <Grid item xs={6} md={2}><TextField fullWidth size="small" type="number" label="Max follow-ups per job" value={s.max_follow_ups ?? 1} onChange={(e) => setS("max_follow_ups", Number(e.target.value))} disabled={s.follow_up_enabled === false} /></Grid>
-          <Grid item xs={12} md={5}><Typography variant="caption" color="text.secondary">Applies to applications you e-mailed, ones the agent e-mailed, and portal applications where the posting listed a recruiter address. Needs Gmail connected: the agent checks for a reply first and never follows up on a thread that has one. Your own e-mails to a recruiter restart the clock.</Typography></Grid>
-          <Grid item xs={12}>
-            <Typography variant="subtitle2">Portals to search</Typography>
-            {portals.map((pt) => <FormControlLabel key={pt.portal} control={<Checkbox checked={s.portals.includes(pt.portal)} onChange={(e) => setS("portals", e.target.checked ? [...s.portals, pt.portal] : s.portals.filter((x: string) => x !== pt.portal))} />} label={pt.custom ? `${pt.label} (custom)` : pt.portal} />)}
-            <FormControlLabel control={<Checkbox checked={!!s.ats_enabled} onChange={(e) => setS("ats_enabled", e.target.checked)} />} label="Also apply on company career pages when a portal redirects there (Greenhouse, Lever, Ashby, own career sites…)" />
-          </Grid>
-        </Grid>
-        <Typography variant="caption" color="text.secondary">Hard stops that always block a submit regardless of mode: résumé not attached, a required question with no profile fact, payment or ID-document fields, captcha, duplicate role, daily cap. E-mails follow the same mode: none in Dry run, each one shown to you in Approve each.</Typography>
-        <Stack direction="row" sx={{ mt: 2 }}><Button variant="contained" onClick={save}>Save</Button></Stack>
-      </CardContent></Card>
-
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Sending applications by e-mail</Typography>
-        <Typography variant="body2" color="text.secondary" gutterBottom>
-          When a posting lists a recruiter's address, the agent can e-mail your application with the résumé attached, from <b>your own mailbox</b>.
-          Easiest: connect Gmail below with sending allowed. Otherwise add any mailbox by SMTP (for Gmail without OAuth: an App Password from myaccount.google.com/apppasswords, smtp.gmail.com, port 587). SMTP passwords are encrypted on this server and only used to send.
-        </Typography>
-        {mail?.via === "gmail" && <Alert severity="success" sx={{ mb: 1 }}>Sending as <b>{mail.from_addr}</b> through Gmail (OAuth). {mail.smtp && "The SMTP account below is kept as a fallback."}</Alert>}
-        {mail?.via === "gmail" && !mail?.smtp && !showSmtp ? (
-          <Button size="small" onClick={() => setShowSmtp(true)}>Add an SMTP fallback (optional)</Button>
-        ) : mail?.smtp ? (
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Typography variant="body2">SMTP account <b>{mail.smtp.username}</b> via {mail.smtp.host}:{mail.smtp.port}{mail.via === "smtp" && " — active"}</Typography>
-            <Button size="small" color="warning" onClick={() => del("/api/email/account").then(load)}>Remove</Button>
+    <Stack spacing={2.5}>
+      <PageHeader title="Settings" subtitle="How autonomous the agent is, where it searches, and how it talks to recruiters." />
+      <Grid container spacing={3}>
+        <Grid item xs={12} md={2.5} sx={{ display: { xs: "none", md: "block" } }}>
+          <Stack spacing={0.25} sx={{ position: "sticky", top: 24 }}>
+            {SECTIONS.map(([id, label]) => <Button key={id} size="small" sx={{ justifyContent: "flex-start", color: tokens.ink2 }} onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>{label}</Button>)}
+            {me?.is_admin && <Button size="small" sx={{ justifyContent: "flex-start", color: tokens.rose }} onClick={() => document.getElementById("operator")?.scrollIntoView({ behavior: "smooth" })}>Operator</Button>}
           </Stack>
-        ) : (
-          <Grid container spacing={1} alignItems="center">
-            <Grid item xs={12} md={3}><TextField fullWidth size="small" label="SMTP host" value={acct.host} onChange={(e) => setAcct({ ...acct, host: e.target.value })} /></Grid>
-            <Grid item xs={4} md={1}><TextField fullWidth size="small" type="number" label="Port" value={acct.port} onChange={(e) => setAcct({ ...acct, port: Number(e.target.value) })} /></Grid>
-            <Grid item xs={8} md={3}><TextField fullWidth size="small" label="E-mail address (username)" value={acct.username} onChange={(e) => setAcct({ ...acct, username: e.target.value })} /></Grid>
-            <Grid item xs={6} md={2}><TextField fullWidth size="small" type="password" label="App password" value={acct.password} onChange={(e) => setAcct({ ...acct, password: e.target.value })} /></Grid>
-            <Grid item xs={6} md={2}><TextField fullWidth size="small" label="Your name (From)" value={acct.from_name} onChange={(e) => setAcct({ ...acct, from_name: e.target.value })} /></Grid>
-            <Grid item xs={12} md={1}><Button fullWidth variant="contained" disabled={busy || !acct.username || !acct.password} onClick={saveMail}>{busy ? "Testing…" : "Save"}</Button></Grid>
-          </Grid>
-        )}
-      </CardContent></Card>
+        </Grid>
+        <Grid item xs={12} md={9.5}>
+          <Stack spacing={2.5}>
+            <Panel id="autonomy" title="Autonomy" caption="Hard stops always apply regardless of mode: résumé not attached, a required question with no profile fact, payment or ID fields, captcha, duplicate role, daily cap.">
+              <Stack spacing={2}>
+                <Select fullWidth value={s.mode} onChange={(e) => setS("mode", e.target.value)} renderValue={(v) => ({ full_auto: "Full auto", approve_each: "Approve each", dry_run: "Dry run" } as any)[v as string]}>
+                  <MenuItem value="full_auto"><Opt label="Full auto" hint="Submit forms and send e-mails without asking. Hard stops still block." /></MenuItem>
+                  <MenuItem value="approve_each"><Opt label="Approve each" hint="Fill everything, then wait for your approval on Needs you. Recommended to start." /></MenuItem>
+                  <MenuItem value="dry_run"><Opt label="Dry run" hint="Discover, score and fill, but never submit or send." /></MenuItem>
+                </Select>
+                <Grid container spacing={2}>
+                  <Grid item xs={6} md={3}><TextField fullWidth type="number" label="Daily application cap" value={s.daily_cap} onChange={(e) => setS("daily_cap", Number(e.target.value))} /></Grid>
+                  <Grid item xs={6} md={3}><TextField fullWidth type="number" label="Score threshold (0–100)" value={s.score_threshold} onChange={(e) => setS("score_threshold", Number(e.target.value))} helperText="apply at or above this match" /></Grid>
+                  <Grid item xs={12} md={6}>
+                    <Select fullWidth value={s.email_applications || "fallback"} onChange={(e) => setS("email_applications", e.target.value)} renderValue={(v) => ({ off: "E-mail recruiters: never", fallback: "E-mail recruiters: only when no form could be submitted", always: "E-mail recruiters: whenever a posting lists an address" } as any)[v as string]}>
+                      <MenuItem value="off"><Opt label="Never" hint="Forms only." /></MenuItem>
+                      <MenuItem value="fallback"><Opt label="Only when no form could be submitted" hint="The e-mail is a fallback." /></MenuItem>
+                      <MenuItem value="always"><Opt label="Whenever a posting lists an address" hint="In addition to the form." /></MenuItem>
+                    </Select>
+                  </Grid>
+                </Grid>
+                <FormControlLabel control={<Switch checked={!!s.ats_enabled} onChange={(e) => setS("ats_enabled", e.target.checked)} />} label={<Opt label="Apply on company career pages when a portal redirects there" hint="Greenhouse, Lever, Ashby and own career sites. What it cannot complete becomes a manual task with the link." />} />
+              </Stack>
+            </Panel>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Gmail</Typography>
-        <Typography variant="body2" color="text.secondary" gutterBottom>Reads recruiter mail (rejection, interview, offer…) to move your applications forward, recognises e-mails you send to recruiters yourself, and checks for replies before any follow-up. With sending allowed, application e-mails and follow-ups also go out from this Gmail. The agent never reads or sends anything else.</Typography>
-        {!gmail?.configured && <Alert severity="info">The server has no Google OAuth client configured (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET). Outcomes will come only from portal "applied jobs" pages.</Alert>}
-        <Stack direction="row" spacing={1} alignItems="center">
-          {gmail?.connected ? (<>
-            <Typography variant="body2">Connected: <b>{gmail.account}</b>{gmail.last_sync && ` · last sync ${new Date(gmail.last_sync).toLocaleString()}`}</Typography>
-            <Button size="small" onClick={async () => { setMsg("Syncing mail…"); const r = await post("/api/gmail/triage"); setMsg(r.inbox ? `Mail sync — inbox: ${JSON.stringify(r.inbox)} · sent mail: ${JSON.stringify(r.mail?.sent_sync ?? r.mail)} · follow-ups: ${JSON.stringify(r.mail?.follow_ups ?? "—")} · alerts mined: ${JSON.stringify(r.alerts ?? "—")}` : `Server is running an older build (restart ./run.sh). Raw: ${JSON.stringify(r)}`); load(); }}>Sync mail now</Button>
-            {gmail.can_send ? <Chip size="small" color="success" label="can send" />
-              : <Button size="small" onClick={async () => { const r = await post("/api/gmail/connect?send=true"); location.href = r.url; }}>Allow sending</Button>}
-            <Button size="small" color="warning" onClick={() => post("/api/gmail/disconnect").then(load)}>Disconnect</Button>
-          </>) : (<>
-            <Button variant="contained" disabled={!gmail?.configured} onClick={async () => { const r = await post(`/api/gmail/connect?send=${allowSend}`); location.href = r.url; }}>Connect Gmail</Button>
-            <FormControlLabel control={<Checkbox checked={allowSend} onChange={(e) => setAllowSend(e.target.checked)} />} label="also allow sending application e-mails from this Gmail" />
-          </>)}
+            <Panel id="followups" title="Follow-ups" caption="When a recruiter has not replied, follow up once in the same thread. Needs Gmail connected: the agent checks for a reply first and your own e-mails restart the clock.">
+              <Grid container spacing={2} alignItems="center">
+                <Grid item xs={12} md={5}><FormControlLabel control={<Switch checked={s.follow_up_enabled !== false} onChange={(e) => setS("follow_up_enabled", e.target.checked)} />} label="Follow up with recruiters who don't reply" /></Grid>
+                <Grid item xs={6} md={3}><TextField fullWidth type="number" label="Follow up after (days)" value={s.follow_up_days ?? 2} onChange={(e) => setS("follow_up_days", Number(e.target.value))} disabled={s.follow_up_enabled === false} /></Grid>
+                <Grid item xs={6} md={3}><TextField fullWidth type="number" label="Max follow-ups per job" value={s.max_follow_ups ?? 1} onChange={(e) => setS("max_follow_ups", Number(e.target.value))} disabled={s.follow_up_enabled === false} /></Grid>
+              </Grid>
+            </Panel>
+
+            <Panel id="portals" title="Portals to search" caption="Which boards each run searches. Log in on the Portals page; add your own boards there too.">
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {portals.map((pt) => {
+                  const on = s.portals.includes(pt.portal);
+                  return <Chip key={pt.portal} label={<Stack direction="row" spacing={0.75} alignItems="center"><Dot color={pt.status === "connected" || !pt.needs_login ? tokens.signal : pt.status === "expired" ? tokens.amber : tokens.ink3} /><span>{pt.custom ? pt.label : sourceLabel(pt.portal)}</span></Stack>}
+                    onClick={() => setS("portals", on ? s.portals.filter((x: string) => x !== pt.portal) : [...s.portals, pt.portal])} variant={on ? "filled" : "outlined"}
+                    sx={{ height: 32, px: 0.5, bgcolor: on ? tokens.ink : undefined, color: on ? "#fff" : tokens.ink2, "&:hover": { bgcolor: on ? "#2B2F37" : tokens.surfaceAlt } }} />;
+                })}
+              </Stack>
+            </Panel>
+
+            <Panel id="sending" title="Sending applications by e-mail" caption="When a posting lists a recruiter's address, the agent can e-mail your application with the résumé attached, from your own mailbox.">
+              {mail?.via === "gmail" && <Alert severity="success" sx={{ mb: 1.5 }}>Sending as <b>{mail.from_addr}</b> through Gmail. {mail.smtp && "The SMTP account below is a fallback."}</Alert>}
+              {mail?.via === "smtp" && <Alert severity="success" sx={{ mb: 1.5 }}>Sending as <b>{mail.from_addr}</b> over SMTP.</Alert>}
+              {!mail?.configured && <Alert severity="info" sx={{ mb: 1.5 }}>No sending account yet. Easiest: connect Gmail below with sending allowed.</Alert>}
+              {mail?.via === "gmail" && !mail?.smtp && !showSmtp ? (
+                <Button size="small" onClick={() => setShowSmtp(true)}>Add an SMTP fallback (optional)</Button>
+              ) : mail?.smtp ? (
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <Typography variant="body2">SMTP <b>{mail.smtp.username}</b> via {mail.smtp.host}:{mail.smtp.port}</Typography>
+                  <Button size="small" color="warning" onClick={() => del("/api/email/account").then(() => { toast("SMTP account removed"); load(); })}>Remove</Button>
+                </Stack>
+              ) : (
+                <Grid container spacing={1.5} alignItems="center">
+                  <Grid item xs={12} md={3}><TextField fullWidth label="SMTP host" value={acct.host} onChange={(e) => setAcct({ ...acct, host: e.target.value })} /></Grid>
+                  <Grid item xs={4} md={1.5}><TextField fullWidth type="number" label="Port" value={acct.port} onChange={(e) => setAcct({ ...acct, port: Number(e.target.value) })} /></Grid>
+                  <Grid item xs={8} md={3}><TextField fullWidth label="E-mail address" value={acct.username} onChange={(e) => setAcct({ ...acct, username: e.target.value })} /></Grid>
+                  <Grid item xs={6} md={2}><TextField fullWidth type="password" label="App password" value={acct.password} onChange={(e) => setAcct({ ...acct, password: e.target.value })} /></Grid>
+                  <Grid item xs={6} md={1.5}><TextField fullWidth label="From name" value={acct.from_name} onChange={(e) => setAcct({ ...acct, from_name: e.target.value })} /></Grid>
+                  <Grid item xs={12} md={1}><Button fullWidth variant="contained" disabled={busy === "mail" || !acct.username || !acct.password} onClick={saveMail}>{busy === "mail" ? "…" : "Save"}</Button></Grid>
+                  <Grid item xs={12}><Typography variant="caption">Gmail without OAuth: an App Password from myaccount.google.com/apppasswords, host smtp.gmail.com, port 587. The password is encrypted and only used to send.</Typography></Grid>
+                </Grid>
+              )}
+            </Panel>
+
+            <Panel id="gmail" title="Gmail" caption="Reads recruiter mail to move applications forward, recognises e-mails you send to recruiters, and checks for replies before any follow-up. With sending allowed, application e-mails go out from here too. Nothing else is read or sent."
+              actions={gmail?.connected && <Button size="small" variant="outlined" disabled={syncing} onClick={sync}>{syncing ? "Syncing…" : "Sync mail now"}</Button>}>
+              {!gmail?.configured && <Alert severity="info" sx={{ mb: 1.5 }}>The server has no Google OAuth client configured (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET). See SETUP.md step 8.</Alert>}
+              {gmail?.connected ? (
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Dot color={tokens.signal} /><Typography variant="body2"><b>{gmail.account}</b>{gmail.last_sync && <Typography component="span" variant="caption"> · last sync {new Date(gmail.last_sync).toLocaleString()}</Typography>}</Typography>
+                  {gmail.can_send ? <Chip size="small" label="can send" sx={{ bgcolor: tokens.signalSoft, color: tokens.signal }} /> : <Button size="small" onClick={async () => { const r = await post("/api/gmail/connect?send=true"); location.href = r.url; }}>Allow sending</Button>}
+                  <Box sx={{ flex: 1 }} />
+                  <Button size="small" color="warning" onClick={() => post("/api/gmail/disconnect").then(() => { toast("Gmail disconnected"); load(); })}>Disconnect</Button>
+                </Stack>
+              ) : (
+                <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Button variant="contained" disabled={!gmail?.configured} onClick={async () => { const r = await post(`/api/gmail/connect?send=${allowSend}`); location.href = r.url; }}>Connect Gmail</Button>
+                  <FormControlLabel control={<Checkbox checked={allowSend} onChange={(e) => setAllowSend(e.target.checked)} />} label="also allow sending application e-mails from this Gmail" />
+                </Stack>
+              )}
+            </Panel>
+
+            {me?.is_admin && (
+              <Panel id="operator" title="Operator" caption="You are the admin of this instance." sx={{ borderColor: `${tokens.rose}66` }}>
+                <FormControlLabel control={<Switch checked={flags?.paused === "1"} color="error" onChange={async (e) => { await post("/api/admin/flags", { key: "paused", value: e.target.checked ? "1" : "0" }); toast(e.target.checked ? "Global kill switch ON: no runs will start for anyone" : "Global kill switch off", e.target.checked ? "warning" : "success"); load(); refresh(); }} />}
+                  label={<Opt label="Global kill switch" hint="Stops every user's runs immediately." />} />
+              </Panel>
+            )}
+          </Stack>
+        </Grid>
+      </Grid>
+
+      <Box sx={{ position: "sticky", bottom: 16, zIndex: 3, display: "flex", justifyContent: "flex-end", pointerEvents: "none" }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ pointerEvents: "auto", bgcolor: tokens.ink, color: "#fff", borderRadius: 999, pl: 2, pr: 0.75, py: 0.75, boxShadow: "0 12px 32px rgba(21,23,28,.25)", transform: dirty ? "none" : "translateY(80px)", opacity: dirty ? 1 : 0, transition: "all .25s cubic-bezier(.2,.8,.2,1)" }}>
+          <Typography variant="body2">Unsaved changes</Typography>
+          <Button size="small" sx={{ color: "#fff" }} onClick={() => setP({ ...p, submission: JSON.parse(saved) })}>Discard</Button>
+          <Button size="small" variant="contained" disabled={busy === "save"} onClick={save} sx={{ bgcolor: "#fff", color: tokens.ink, "&:hover": { bgcolor: "#eee" } }}>Save</Button>
         </Stack>
-      </CardContent></Card>
-
-      {me?.is_admin && (
-        <Card variant="outlined" sx={{ borderColor: "error.main" }}><CardContent>
-          <Typography variant="h6" gutterBottom>Operator</Typography>
-          <FormControlLabel control={<Checkbox checked={flags?.paused === "1"} onChange={async (e) => { await post("/api/admin/flags", { key: "paused", value: e.target.checked ? "1" : "0" }); load(); }} />}
-            label="Global kill switch — stop every user's runs immediately" />
-        </CardContent></Card>
-      )}
+      </Box>
     </Stack>
   );
 }

@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
-import { Alert, Box, Button, Card, CardContent, Checkbox, Chip, FormControlLabel, Grid, LinearProgress, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, Grid, LinearProgress, Stack, TextField, Tooltip, Typography } from "@mui/material";
+import UploadFileRoundedIcon from "@mui/icons-material/UploadFileRounded";
 import { api, del, post, put } from "../api";
+import { tokens } from "../theme";
+import { useToast } from "../components/Toast";
+import { PageHeader, Panel, SkeletonRows } from "../components/ui";
 
 function Field({ label, value, onChange, type = "text", multiline = false, helper }: any) {
   return <TextField fullWidth size="small" label={label} value={value ?? ""} type={type} multiline={multiline} minRows={multiline ? 2 : undefined}
@@ -12,14 +16,16 @@ function ListField({ label, value, onChange, helper }: any) {
 }
 
 export default function ProfilePage() {
+  const toast = useToast();
   const [p, setP] = useState<any>(null);
+  const [saved, setSaved] = useState("");
   const [missing, setMissing] = useState<string[]>([]);
   const [resumes, setResumes] = useState<any[]>([]);
   const [facts, setFacts] = useState<any[]>([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const load = async () => {
-    const r = await api("/api/profile"); setP(r.profile); setMissing(r.missing_for_autonomy);
+    const r = await api("/api/profile"); setP(r.profile); setSaved(JSON.stringify(r.profile)); setMissing(r.missing_for_autonomy);
     setResumes(await api("/api/resumes")); setFacts(await api("/api/profile/facts"));
   };
   useEffect(() => { load(); }, []);
@@ -30,7 +36,7 @@ export default function ProfilePage() {
   };
   const save = async () => {
     setMsg("");
-    try { const r = await put("/api/profile", p); setP(r.profile); setMissing(r.missing_for_autonomy); setMsg("Saved."); } catch (e: any) { setMsg(e.message); }
+    try { const r = await put("/api/profile", p); setP(r.profile); setSaved(JSON.stringify(r.profile)); setMissing(r.missing_for_autonomy); toast("Profile saved"); } catch (e: any) { toast(e.message, "error"); }
   };
   const upload = async (f: File) => {
     setBusy(true); setMsg("");
@@ -54,32 +60,34 @@ export default function ProfilePage() {
     } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
   };
 
-  if (!p) return <LinearProgress />;
+  if (!p) return <Stack spacing={2}><PageHeader title="Profile" /><SkeletonRows rows={4} height={140} /></Stack>;
+  const dirty = JSON.stringify(p) !== saved;
+  const FIELDS = ["identity.full_name/email", "preferences.target_roles", "skills.core", "compensation.expected", "accepted_automation_risk"];
+  const done = FIELDS.length - missing.length;
   const sa = p.screening_answers || {};
   const setSA = (k: string, v: string) => set("screening_answers", { ...sa, [k]: v });
 
   return (
     <Stack spacing={2}>
-      <Stack direction="row" alignItems="center" spacing={2}>
-        <Typography variant="h5" fontWeight={700} sx={{ flex: 1 }}>Profile</Typography>
-        <Button variant="contained" onClick={save}>Save</Button>
-      </Stack>
-      {missing.length > 0 && <Alert severity="warning">Before the agent can run unattended, fill: {missing.join(", ")}</Alert>}
+      <PageHeader title="Profile" subtitle={<>This is the <b>only</b> source of facts the agent may state about you on a form. Anything not here becomes a question for you instead of a guess.</>}
+        actions={<Tooltip title={missing.length ? `Still needed for unattended runs: ${missing.join(", ")}` : "Ready for unattended runs"}>
+          <Box sx={{ minWidth: 200 }}>
+            <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Ready to run</Typography><Typography variant="caption">{done}/{FIELDS.length}</Typography></Stack>
+            <LinearProgress variant="determinate" value={(done / FIELDS.length) * 100} sx={{ mt: 0.5, "& .MuiLinearProgress-bar": { bgcolor: missing.length ? tokens.amber : tokens.signal } }} />
+          </Box></Tooltip>} />
+      {missing.length > 0 && <Alert severity="warning">Before the agent can run unattended, fill: {missing.map((m) => m.replace(/_/g, " ").replace(".", " → ")).join(", ")}.</Alert>}
       {msg && <Alert severity="info" onClose={() => setMsg("")}>{msg}</Alert>}
-      <Typography variant="body2" color="text.secondary">This is the <b>only</b> source of facts the agent may state about you on a form. Anything not here becomes a question for you instead of a guess.</Typography>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Résumé</Typography>
+      <Panel title="Résumé">
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
-          <Button variant="outlined" component="label" disabled={busy}>Upload PDF / DOCX<input hidden type="file" accept=".pdf,.docx,.txt" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></Button>
+          <Button variant="outlined" component="label" disabled={busy} startIcon={<UploadFileRoundedIcon />}>{busy ? "Reading…" : "Upload PDF / DOCX"}<input hidden type="file" accept=".pdf,.docx,.txt" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></Button>
           {busy && <LinearProgress sx={{ width: 160 }} />}
           {resumes.map((r) => <Chip key={r.id} label={`${r.filename}${r.is_primary ? " · primary" : ""}${r.chars < 200 ? " · no text" : ""}`} color={r.is_primary ? "primary" : "default"}
             onClick={() => post(`/api/resumes/${r.id}/primary`).then(load)} onDelete={() => del(`/api/resumes/${r.id}`).then(load)} />)}
         </Stack>
-      </CardContent></Card>
+      </Panel>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Identity</Typography>
+      <Panel title="Identity">
         <Grid container spacing={2}>
           <Grid item xs={12} md={4}><Field label="Full name" value={p.identity.full_name} onChange={(v: any) => set("identity.full_name", v)} /></Grid>
           <Grid item xs={12} md={4}><Field label="Email" value={p.identity.email} onChange={(v: any) => set("identity.email", v)} /></Grid>
@@ -91,10 +99,9 @@ export default function ProfilePage() {
           <Grid item xs={12} md={4}><Field label="Portfolio URL" value={p.identity.portfolio} onChange={(v: any) => set("identity.portfolio", v || null)} /></Grid>
           <Grid item xs={12} md={4}><Field label="GitHub URL" value={p.identity.github} onChange={(v: any) => set("identity.github", v || null)} /></Grid>
         </Grid>
-      </CardContent></Card>
+      </Panel>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Employment & compensation</Typography>
+      <Panel title="Employment & compensation">
         <Grid container spacing={2}>
           <Grid item xs={12} md={3}><Field label="Current company" value={p.employment.current_company} onChange={(v: any) => set("employment.current_company", v)} /></Grid>
           <Grid item xs={12} md={3}><Field label="Current title" value={p.employment.current_title} onChange={(v: any) => set("employment.current_title", v)} /></Grid>
@@ -110,10 +117,9 @@ export default function ProfilePage() {
           <Grid item xs={6} md={2}><Field label="Unit (LPA/annual/monthly)" value={p.compensation.unit} onChange={(v: any) => set("compensation.unit", v)} /></Grid>
           <Grid item xs={12} md={4}><Field label="Experience note (how to state it on forms)" value={p.employment.experience_note} onChange={(v: any) => set("employment.experience_note", v || null)} /></Grid>
         </Grid>
-      </CardContent></Card>
+      </Panel>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Education</Typography>
+      <Panel title="Education">
         <Grid container spacing={2}>
           <Grid item xs={12} md={3}><Field label="Degree" value={p.education.degree} onChange={(v: any) => set("education.degree", v)} /></Grid>
           <Grid item xs={12} md={3}><Field label="Field" value={p.education.field} onChange={(v: any) => set("education.field", v)} /></Grid>
@@ -121,10 +127,9 @@ export default function ProfilePage() {
           <Grid item xs={6} md={2}><Field label="Highest qualification" value={p.education.highest_qualification} onChange={(v: any) => set("education.highest_qualification", v)} /></Grid>
           <Grid item xs={6} md={1}><Field label="Grad year" type="number" value={p.education.graduation_year} onChange={(v: any) => set("education.graduation_year", v)} /></Grid>
         </Grid>
-      </CardContent></Card>
+      </Panel>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>What to look for</Typography>
+      <Panel title="What to look for">
         <Grid container spacing={2}>
           <Grid item xs={12} md={6}><ListField label="Target roles" value={p.preferences.target_roles} onChange={(v: any) => set("preferences.target_roles", v)} helper="one search per role, e.g. Frontend Engineer, React Developer" /></Grid>
           <Grid item xs={12} md={3}><Field label="Search location" value={p.preferences.search_location} onChange={(v: any) => set("preferences.search_location", v)} helper="typed into portal location boxes" /></Grid>
@@ -138,29 +143,26 @@ export default function ProfilePage() {
           <Grid item xs={12} md={4}><ListField label="Domain" value={p.skills.domain} onChange={(v: any) => set("skills.domain", v)} /></Grid>
           <Grid item xs={12} md={6}><ListField label="Watched companies (ATS boards)" value={p.watched_companies} onChange={(v: any) => set("watched_companies", v)} helper="Greenhouse/Lever/Ashby board slugs, e.g. stripe, razorpay" /></Grid>
         </Grid>
-      </CardContent></Card>
+      </Panel>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Pitch (grounds every free-text answer)</Typography>
+      <Panel title="Pitch (grounds every free-text answer)">
         <Grid container spacing={2}>
           <Grid item xs={12}><Field label="Headline" value={p.pitch.headline} onChange={(v: any) => set("pitch.headline", v)} /></Grid>
           <Grid item xs={12}><TextField fullWidth size="small" multiline minRows={3} label="Highlights (one per line — only true, concrete things you built)" value={(p.pitch.highlights || []).join("\n")} onChange={(e) => set("pitch.highlights", e.target.value.split("\n").filter(Boolean))} /></Grid>
           <Grid item xs={12}><Field label="Why looking" value={p.pitch.why_looking} onChange={(v: any) => set("pitch.why_looking", v)} /></Grid>
         </Grid>
-      </CardContent></Card>
+      </Panel>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Standard screening answers</Typography>
+      <Panel title="Standard screening answers">
         <Grid container spacing={2}>
           {[["willing_to_relocate", "Willing to relocate?"], ["open_to_remote", "Open to remote?"], ["have_own_laptop", "Own laptop?"], ["requires_visa_sponsorship", "Requires visa sponsorship?"], ["authorized_to_work", "Authorized to work in your country?"], ["ready_to_start", "When can you start?"]].map(([k, l]) => (
             <Grid item xs={12} md={4} key={k}><Field label={l} value={sa[k]} onChange={(v: any) => setSA(k, v)} /></Grid>
           ))}
           {(p.skills.core || []).slice(0, 6).map((s: string) => { const k = `years_${s.toLowerCase().replace(/[^a-z0-9]+/g, "")}`; return <Grid item xs={6} md={2} key={k}><Field label={`Years with ${s}`} value={sa[k]} onChange={(v: any) => setSA(k, v)} /></Grid>; })}
         </Grid>
-      </CardContent></Card>
+      </Panel>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Exclusions (skip without asking)</Typography>
+      <Panel title="Exclusions (skip without asking)">
         <Grid container spacing={2}>
           <Grid item xs={12} md={4}><ListField label="Title words" value={p.exclusions.titles} onChange={(v: any) => set("exclusions.titles", v)} /></Grid>
           <Grid item xs={12} md={4}><ListField label="Keywords anywhere" value={p.exclusions.keywords} onChange={(v: any) => set("exclusions.keywords", v)} /></Grid>
@@ -168,20 +170,25 @@ export default function ProfilePage() {
           <Grid item xs={6} md={3}><Field label="Max experience required (yrs)" type="number" value={p.exclusions.max_experience_required_years} onChange={(v: any) => set("exclusions.max_experience_required_years", v)} /></Grid>
           <Grid item xs={6} md={3}><Field label={`Min salary (${p.compensation.unit})`} type="number" value={p.exclusions.min_salary} onChange={(v: any) => set("exclusions.min_salary", v)} /></Grid>
         </Grid>
-      </CardContent></Card>
+      </Panel>
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Learned answers</Typography>
+      <Panel title="Learned answers">
         <Typography variant="body2" color="text.secondary" gutterBottom>Questions you answered from the "Needs you" page. Reused verbatim on future forms.</Typography>
         {facts.map((f) => <Box key={f.id} sx={{ display: "flex", gap: 1, alignItems: "center", py: .5 }}><Typography variant="body2" sx={{ flex: 1 }}>{f.question} → <b>{f.answer}</b></Typography><Button size="small" onClick={() => del(`/api/profile/facts/${f.id}`).then(load)}>remove</Button></Box>)}
         {!facts.length && <Typography variant="body2" color="text.secondary">None yet.</Typography>}
-      </CardContent></Card>
+      </Panel>
 
-      <Card variant="outlined" sx={{ borderColor: "warning.main" }}><CardContent>
+      <Panel sx={{ borderColor: `${tokens.amber}66` }}>
         <FormControlLabel control={<Checkbox checked={!!p.accepted_automation_risk} onChange={(e) => set("accepted_automation_risk", e.target.checked)} />}
           label={<Typography variant="body2">I understand that LinkedIn, Indeed and Naukri prohibit automated applications in their terms and that my accounts may be restricted. The agent paces itself and caps applications, but it cannot remove this risk. I accept it.</Typography>} />
-      </CardContent></Card>
-      <Box><Button variant="contained" onClick={save}>Save</Button></Box>
+      </Panel>
+      <Box sx={{ position: "sticky", bottom: 16, zIndex: 3, display: "flex", justifyContent: "flex-end", pointerEvents: "none" }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ pointerEvents: "auto", bgcolor: tokens.ink, color: "#fff", borderRadius: 999, pl: 2, pr: 0.75, py: 0.75, boxShadow: "0 12px 32px rgba(21,23,28,.25)", transform: dirty ? "none" : "translateY(80px)", opacity: dirty ? 1 : 0, transition: "all .25s cubic-bezier(.2,.8,.2,1)" }}>
+          <Typography variant="body2">Unsaved changes</Typography>
+          <Button size="small" sx={{ color: "#fff" }} onClick={() => setP(JSON.parse(saved))}>Discard</Button>
+          <Button size="small" variant="contained" onClick={save} sx={{ bgcolor: "#fff", color: tokens.ink, "&:hover": { bgcolor: "#eee" } }}>Save</Button>
+        </Stack>
+      </Box>
     </Stack>
   );
 }

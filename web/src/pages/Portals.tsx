@@ -1,134 +1,137 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, CardContent, Chip, IconButton, Stack, TextField, Typography } from "@mui/material";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { Box, Button, Chip, Collapse, Grid, IconButton, Stack, TextField, Tooltip, Typography } from "@mui/material";
+import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
+import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
+import KeyboardReturnRoundedIcon from "@mui/icons-material/KeyboardReturnRounded";
+import KeyboardTabRoundedIcon from "@mui/icons-material/KeyboardTabRounded";
 import { useSearchParams } from "react-router-dom";
 import { api, del, post, token } from "../api";
+import { fonts, tokens } from "../theme";
+import { useApp } from "../components/AppContext";
+import { useToast } from "../components/Toast";
+import { Dot, PageHeader, Panel, SkeletonRows, TimeAgo, sourceLabel } from "../components/ui";
+
+const STATUS: Record<string, { label: string; color: string }> = {
+  connected: { label: "Connected", color: tokens.signal }, expired: { label: "Session expired", color: tokens.amber }, never: { label: "Not connected", color: tokens.ink3 },
+};
 
 export default function Portals() {
   const [params] = useSearchParams();
-  const [portals, setPortals] = useState<any[]>([]);
-  const [err, setErr] = useState("");
-  const [msg, setMsg] = useState("");
+  const toast = useToast();
+  const { refresh } = useApp();
+  const [portals, setPortals] = useState<any[] | null>(null);
   const [live, setLive] = useState(false);
+  const [activePortal, setActivePortal] = useState("");
   const [url, setUrl] = useState("");
   const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
   const [np, setNp] = useState({ label: "", search_url: "", login_url: "" });
   const img = useRef<HTMLImageElement>(null);
   const ws = useRef<WebSocket | null>(null);
-  const load = () => api("/api/portals").then(setPortals).catch((e) => setErr(e.message));
+  const browserRef = useRef<HTMLDivElement>(null);
+  const load = () => api("/api/portals").then(setPortals).catch((e) => toast(e.message, "error"));
   useEffect(() => { load(); return () => ws.current?.close(); }, []);
-  useEffect(() => {
-    const p = params.get("open"), u = params.get("url");
-    if (p) connect(p); else if (u) openUrl(u);
-  }, []);
+  useEffect(() => { const p = params.get("open"), u = params.get("url"); if (p) connect(p); else if (u) openUrl(u); }, []);
+
   const attach = () => {
     ws.current?.close();
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const sock = new WebSocket(`${proto}://${location.host}/api/remote/ws?token=${token()}`);
-    sock.onmessage = (ev) => {
-      const m = JSON.parse(ev.data);
-      if (m.type === "frame" && img.current) { img.current.src = `data:image/jpeg;base64,${m.jpeg}`; setUrl(m.url); }
-      if (m.type === "error") setErr(m.message);
-    };
+    sock.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.type === "frame" && img.current) { img.current.src = `data:image/jpeg;base64,${m.jpeg}`; setUrl(m.url); } if (m.type === "error") toast(m.message, "error"); };
     sock.onclose = () => setLive(false);
-    ws.current = sock;
-    setLive(true);
+    ws.current = sock; setLive(true);
+    setTimeout(() => browserRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
-  const connect = async (portal: string) => {
-    setErr("");
-    try { await post(`/api/portals/${portal}/connect`); attach(); } catch (e: any) { setErr(e.message); }
-  };
-  const openUrl = async (u: string) => {
-    setErr("");
-    try { await post("/api/remote/open", { url: u }); attach(); } catch (e: any) { setErr(e.message); }
-  };
+  const connect = async (portal: string) => { setBusy(portal); try { await post(`/api/portals/${portal}/connect`); setActivePortal(portal); attach(); } catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); } };
+  const openUrl = async (u: string) => { try { await post("/api/remote/open", { url: u }); attach(); } catch (e: any) { toast(e.message, "error"); } };
   const send = (o: any) => ws.current?.readyState === 1 && ws.current.send(JSON.stringify(o));
-  const onClick = (e: React.MouseEvent<HTMLImageElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const sx = 1280 / r.width, sy = 860 / r.height;
-    send({ type: "click", x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy });
-  };
+  const onClick = (e: React.MouseEvent<HTMLImageElement>) => { const r = e.currentTarget.getBoundingClientRect(); send({ type: "click", x: (e.clientX - r.left) * (1280 / r.width), y: (e.clientY - r.top) * (860 / r.height) }); };
   const check = async (portal: string) => {
-    setErr("");
-    try { const r = await post(`/api/portals/${portal}/check`); if (!r.logged_in) setErr(`${portal}: still not logged in`); load(); } catch (e: any) { setErr(e.message); }
+    setBusy(portal);
+    try { const r = await post(`/api/portals/${portal}/check`); toast(r.logged_in ? `${sourceLabel(portal)} connected` : `${sourceLabel(portal)}: still not logged in${r.error ? ` (${r.error})` : ""}`, r.logged_in ? "success" : "warning"); load(); refresh(); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
-  const close = async () => { ws.current?.close(); await post("/api/remote/close"); setLive(false); };
+  const close = async () => { ws.current?.close(); await post("/api/remote/close"); setLive(false); setActivePortal(""); };
   const addPortal = async () => {
-    setErr(""); setMsg("");
-    try {
-      const r = await post("/api/portals/custom", np);
-      setMsg(`Added ${r.label}. It is now searched on every run; use Log in if the board needs an account.`);
-      setNp({ label: "", search_url: "", login_url: "" }); load();
-    } catch (e: any) { setErr(e.message); }
+    setBusy("add");
+    try { const r = await post("/api/portals/custom", np); toast(`Added ${r.label}. It is searched on every run.`); setNp({ label: "", search_url: "", login_url: "" }); setShowAdd(false); load(); }
+    catch (e: any) { toast(e.message, "error"); } finally { setBusy(""); }
   };
   const removePortal = async (p: any) => {
     if (!confirm(`Remove ${p.label}? Its saved session is deleted; past applications stay in the pipeline.`)) return;
-    try { await del(`/api/portals/custom/${p.id}`); load(); } catch (e: any) { setErr(e.message); }
+    try { await del(`/api/portals/custom/${p.id}`); toast(`Removed ${p.label}`); load(); } catch (e: any) { toast(e.message, "error"); }
   };
 
   return (
-    <Stack spacing={2}>
-      <Typography variant="h5" fontWeight={700}>Portals</Typography>
-      <Typography color="text.secondary">Log in once per portal inside the agent's own browser. Your password goes to the portal, never to this server. Sessions persist until the portal expires them.</Typography>
-      {err && <Alert severity="error" onClose={() => setErr("")}>{err}</Alert>}
-      {msg && <Alert severity="success" onClose={() => setMsg("")}>{msg}</Alert>}
-      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-        {portals.map((p) => (
-          <Card key={p.portal} variant="outlined" sx={{ minWidth: 240 }}><CardContent>
-            <Stack spacing={1}>
-              <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-                <Typography fontWeight={600} textTransform={p.custom ? "none" : "capitalize"} noWrap title={p.search_url}>{p.label || p.portal}</Typography>
-                <Stack direction="row" spacing={0.5} alignItems="center">
-                  {p.custom && <Chip size="small" variant="outlined" label="custom" />}
-                  <Chip size="small" label={p.status} color={p.status === "connected" ? "success" : p.status === "expired" ? "warning" : "default"} />
-                </Stack>
-              </Stack>
-              <Stack direction="row" spacing={1} alignItems="center">
-                {p.needs_login ? <Button size="small" variant="contained" onClick={() => connect(p.portal)}>Log in</Button>
-                  : <Chip size="small" label="public board — no login" />}
-                <Button size="small" onClick={() => check(p.portal)}>Check</Button>
-                {p.custom && <IconButton size="small" aria-label="remove portal" onClick={() => removePortal(p)}><DeleteOutlineIcon fontSize="small" /></IconButton>}
-              </Stack>
-            </Stack>
-          </CardContent></Card>
-        ))}
-      </Stack>
+    <Stack spacing={2.5}>
+      <PageHeader title="Portals" subtitle="Log in once per portal inside the agent's own browser. Your password goes to the portal, never to this server. Sessions persist until the portal expires them."
+        actions={<Button variant={showAdd ? "outlined" : "contained"} startIcon={<AddRoundedIcon />} onClick={() => setShowAdd((v) => !v)}>Add a portal</Button>} />
 
-      <Card variant="outlined"><CardContent>
-        <Typography variant="h6" gutterBottom>Add a portal</Typography>
-        <Typography variant="body2" color="text.secondary" gutterBottom>
-          Any job board works. Search for a role on it, copy the results page address, and replace your search term with <b>{"{query}"}</b>
-          (and the location, if the address has one, with <b>{"{location}"}</b>). The agent reads the postings it finds there and applies through the board's own form.
-          Example: <code>https://www.foundit.in/srp/results?query={"{query}"}&locations={"{location}"}</code>
-        </Typography>
-        <Stack direction={{ xs: "column", md: "row" }} spacing={1} alignItems={{ md: "center" }}>
-          <TextField size="small" label="Name" value={np.label} onChange={(e) => setNp({ ...np, label: e.target.value })} sx={{ minWidth: 180 }} />
-          <TextField size="small" label="Search URL with {query}" value={np.search_url} onChange={(e) => setNp({ ...np, search_url: e.target.value })} sx={{ flex: 1 }} />
-          <TextField size="small" label="Login URL (optional)" value={np.login_url} onChange={(e) => setNp({ ...np, login_url: e.target.value })} sx={{ minWidth: 240 }} />
-          <Button variant="contained" disabled={!np.label || !np.search_url.includes("{query}")} onClick={addPortal}>Add</Button>
-        </Stack>
-      </CardContent></Card>
+      <Collapse in={showAdd} unmountOnExit>
+        <Panel title="Add any job board" caption={<>Search for a role on the board, copy the results page address, and replace your search term with <b>{"{query}"}</b> (and the location, if present, with <b>{"{location}"}</b>). The agent reads postings from that page and applies through the board's own form.</>}>
+          <Typography variant="caption" sx={{ display: "block", mb: 1.5, fontFamily: fonts.mono }}>e.g. https://www.foundit.in/srp/results?query={"{query}"}&locations={"{location}"}</Typography>
+          <Grid container spacing={1.5} alignItems="center">
+            <Grid item xs={12} md={2.5}><TextField fullWidth label="Name" value={np.label} onChange={(e) => setNp({ ...np, label: e.target.value })} /></Grid>
+            <Grid item xs={12} md={5}><TextField fullWidth label="Search URL with {query}" value={np.search_url} onChange={(e) => setNp({ ...np, search_url: e.target.value })} error={!!np.search_url && !np.search_url.includes("{query}")} helperText={!!np.search_url && !np.search_url.includes("{query}") ? "must contain {query}" : " "} /></Grid>
+            <Grid item xs={12} md={3}><TextField fullWidth label="Login URL (optional)" value={np.login_url} onChange={(e) => setNp({ ...np, login_url: e.target.value })} /></Grid>
+            <Grid item xs={12} md={1.5}><Button fullWidth variant="contained" disabled={busy === "add" || !np.label || !np.search_url.includes("{query}")} onClick={addPortal}>Add</Button></Grid>
+          </Grid>
+        </Panel>
+      </Collapse>
 
-      <Card variant="outlined"><CardContent>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-          <Typography variant="h6" sx={{ flex: 1 }}>Remote browser {live && <Chip size="small" color="success" label="live" />}</Typography>
-          <TextField size="small" value={url} onChange={(e) => setUrl(e.target.value)} sx={{ width: 420 }} onKeyDown={(e) => e.key === "Enter" && send({ type: "navigate", url })} />
-          <Button size="small" onClick={() => send({ type: "back" })}>Back</Button>
-          <Button size="small" color="warning" onClick={close} disabled={!live}>Close</Button>
-        </Stack>
-        <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
-          <TextField size="small" placeholder="type text here, then Send (or type directly on the frame)" value={typed} onChange={(e) => setTyped(e.target.value)} sx={{ flex: 1 }}
-            onKeyDown={(e) => { if (e.key === "Enter") { send({ type: "type", text: typed }); setTyped(""); } }} />
-          <Button size="small" onClick={() => { send({ type: "type", text: typed }); setTyped(""); }}>Send</Button>
-          <Button size="small" onClick={() => send({ type: "key", key: "Enter" })}>⏎</Button>
-          <Button size="small" onClick={() => send({ type: "key", key: "Tab" })}>Tab</Button>
-        </Stack>
-        <img ref={img} alt="remote browser" onClick={onClick} tabIndex={0}
-          onKeyDown={(e) => { e.preventDefault(); if (e.key.length === 1) send({ type: "type", text: e.key }); else send({ type: "key", key: e.key }); }}
-          onWheel={(e) => send({ type: "scroll", dy: e.deltaY })}
-          style={{ width: "100%", maxWidth: 1280, aspectRatio: "1280/860", background: "#222", borderRadius: 8, cursor: "crosshair", outline: "none" }} />
-        <Typography variant="caption" color="text.secondary">Click the frame to focus it, then type. When you have logged in, press <b>Check</b> on that portal.</Typography>
-      </CardContent></Card>
+      {portals === null ? <SkeletonRows rows={2} height={120} /> : (
+        <Grid container spacing={2}>
+          {portals.map((p, i) => {
+            const st = STATUS[p.status] || STATUS.never;
+            const active = activePortal === p.portal && live;
+            return (
+              <Grid item xs={12} sm={6} md={4} key={p.portal}>
+                <Box sx={{ p: 2, height: "100%", bgcolor: tokens.surface, border: `1px solid ${active ? tokens.signal : tokens.line}`, borderRadius: 3, transition: "all .15s", animation: `rise .3s ease ${i * 40}ms both`, "&:hover": { borderColor: active ? tokens.signal : tokens.lineStrong, boxShadow: "0 6px 18px rgba(21,23,28,.05)" } }}>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Box sx={{ width: 34, height: 34, borderRadius: 2, bgcolor: tokens.surfaceAlt, border: `1px solid ${tokens.line}`, display: "grid", placeItems: "center", fontFamily: fonts.display, fontWeight: 700, fontSize: 14 }}>{(p.label || p.portal).slice(0, 1).toUpperCase()}</Box>
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography variant="subtitle1" noWrap title={p.search_url}>{p.custom ? p.label : sourceLabel(p.portal)}</Typography>
+                      <Stack direction="row" spacing={0.75} alignItems="center"><Dot color={st.color} /><Typography variant="caption">{p.needs_login ? st.label : "Public board, no login"}{p.last_checked && <> · checked <TimeAgo iso={p.last_checked} /></>}</Typography></Stack>
+                    </Box>
+                    {p.custom && <Chip size="small" variant="outlined" label="custom" />}
+                  </Stack>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 2 }}>
+                    {p.needs_login && <Button size="small" variant={p.status === "connected" ? "outlined" : "contained"} disabled={busy === p.portal} onClick={() => connect(p.portal)}>{p.status === "connected" ? "Re-login" : "Log in"}</Button>}
+                    <Button size="small" disabled={busy === p.portal} onClick={() => check(p.portal)}>{busy === p.portal ? "Checking…" : "Check"}</Button>
+                    <Box sx={{ flex: 1 }} />
+                    {p.custom && <Tooltip title="Remove this portal"><IconButton size="small" onClick={() => removePortal(p)}><DeleteOutlineRoundedIcon fontSize="small" /></IconButton></Tooltip>}
+                  </Stack>
+                </Box>
+              </Grid>
+            );
+          })}
+        </Grid>
+      )}
+
+      <Box ref={browserRef}>
+        <Panel title={<Stack direction="row" spacing={1} alignItems="center"><span>Remote browser</span>{live && <Chip size="small" label="live" sx={{ bgcolor: tokens.signalSoft, color: tokens.signal }} />}</Stack>}
+          caption={live ? "Click the frame to focus it and type as you would on the real site. When you are signed in, press Check on that portal." : "Opens when you press Log in on a portal. Nothing you type here is stored by the agent."}
+          actions={<Button size="small" color="warning" onClick={close} disabled={!live}>Close session</Button>}>
+          <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+            <Tooltip title="Back"><span><IconButton size="small" disabled={!live} onClick={() => send({ type: "back" })}><ArrowBackRoundedIcon fontSize="small" /></IconButton></span></Tooltip>
+            <TextField fullWidth value={url} onChange={(e) => setUrl(e.target.value)} placeholder="address" disabled={!live} inputProps={{ style: { fontFamily: fonts.mono, fontSize: 12 } }} onKeyDown={(e) => e.key === "Enter" && send({ type: "navigate", url })} />
+          </Stack>
+          <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+            <TextField fullWidth placeholder="type text here and press Enter, or type directly on the frame" value={typed} disabled={!live} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { send({ type: "type", text: typed }); setTyped(""); } }} />
+            <Tooltip title="Send Enter"><span><IconButton size="small" disabled={!live} onClick={() => send({ type: "key", key: "Enter" })}><KeyboardReturnRoundedIcon fontSize="small" /></IconButton></span></Tooltip>
+            <Tooltip title="Send Tab"><span><IconButton size="small" disabled={!live} onClick={() => send({ type: "key", key: "Tab" })}><KeyboardTabRoundedIcon fontSize="small" /></IconButton></span></Tooltip>
+          </Stack>
+          <Box sx={{ position: "relative", borderRadius: 2, overflow: "hidden", border: `1px solid ${tokens.line}`, bgcolor: "#1b1d22", aspectRatio: "1280/860", maxWidth: 1280 }}>
+            <img ref={img} alt="remote browser" onClick={onClick} tabIndex={0}
+              onKeyDown={(e) => { e.preventDefault(); if (e.key.length === 1) send({ type: "type", text: e.key }); else send({ type: "key", key: e.key }); }}
+              onWheel={(e) => send({ type: "scroll", dy: e.deltaY })}
+              style={{ width: "100%", height: "100%", display: "block", cursor: live ? "crosshair" : "default", outline: "none", opacity: live ? 1 : 0 }} />
+            {!live && <Box sx={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#8A8F99", fontSize: 14 }}>No session open</Box>}
+          </Box>
+        </Panel>
+      </Box>
     </Stack>
   );
 }

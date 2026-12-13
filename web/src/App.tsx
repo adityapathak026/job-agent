@@ -1,14 +1,20 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { AppBar, Box, Button, Chip, Drawer, List, ListItemButton, ListItemIcon, ListItemText, Toolbar, Typography } from "@mui/material";
-import DashboardIcon from "@mui/icons-material/Dashboard";
-import ViewKanbanIcon from "@mui/icons-material/ViewKanban";
-import TaskAltIcon from "@mui/icons-material/TaskAlt";
-import HistoryIcon from "@mui/icons-material/History";
-import PersonIcon from "@mui/icons-material/Person";
-import SettingsIcon from "@mui/icons-material/Settings";
-import LinkIcon from "@mui/icons-material/Link";
-import { api, setToken, token } from "./api";
+import { Avatar, Badge, Box, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Stack, Tooltip, Typography, useMediaQuery } from "@mui/material";
+import { alpha } from "@mui/material/styles";
+import GridViewRoundedIcon from "@mui/icons-material/GridViewRounded";
+import ViewKanbanRoundedIcon from "@mui/icons-material/ViewKanbanRounded";
+import TaskAltRoundedIcon from "@mui/icons-material/TaskAltRounded";
+import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
+import HubRoundedIcon from "@mui/icons-material/HubRounded";
+import PersonRoundedIcon from "@mui/icons-material/PersonRounded";
+import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
+import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
+import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
+import { setToken, token } from "./api";
+import { fonts, tokens } from "./theme";
+import { AppProvider, useApp } from "./components/AppContext";
+import { Dot } from "./components/ui";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Pipeline from "./pages/Pipeline";
@@ -19,54 +25,82 @@ import Settings from "./pages/Settings";
 import Portals from "./pages/Portals";
 
 const NAV = [
-  { to: "/", label: "Dashboard", icon: <DashboardIcon /> },
-  { to: "/pipeline", label: "Pipeline", icon: <ViewKanbanIcon /> },
-  { to: "/tasks", label: "Needs you", icon: <TaskAltIcon /> },
-  { to: "/runs", label: "Runs", icon: <HistoryIcon /> },
-  { to: "/portals", label: "Portals", icon: <LinkIcon /> },
-  { to: "/profile", label: "Profile", icon: <PersonIcon /> },
-  { to: "/settings", label: "Settings", icon: <SettingsIcon /> },
+  { to: "/", label: "Overview", icon: <GridViewRoundedIcon fontSize="small" /> },
+  { to: "/pipeline", label: "Pipeline", icon: <ViewKanbanRoundedIcon fontSize="small" /> },
+  { to: "/tasks", label: "Needs you", icon: <TaskAltRoundedIcon fontSize="small" /> },
+  { to: "/runs", label: "Runs", icon: <HistoryRoundedIcon fontSize="small" /> },
+  { to: "/portals", label: "Portals", icon: <HubRoundedIcon fontSize="small" /> },
+  { to: "/profile", label: "Profile", icon: <PersonRoundedIcon fontSize="small" /> },
+  { to: "/settings", label: "Settings", icon: <TuneRoundedIcon fontSize="small" /> },
 ];
+const WIDTH = 236;
 
-export default function App() {
+function Brand() {
+  const { summary } = useApp();
+  const state = !summary ? "idle" : summary.running ? "working" : summary.user_paused || summary.global_paused ? "paused" : "idle";
+  const color = state === "working" ? tokens.signal : state === "paused" ? tokens.amber : tokens.ink3;
+  return (
+    <Stack direction="row" spacing={1.25} alignItems="center" sx={{ px: 2.5, py: 2.25 }}>
+      <Box sx={{ width: 30, height: 30, borderRadius: 2, bgcolor: tokens.ink, color: "#fff", display: "grid", placeItems: "center", fontFamily: fonts.display, fontWeight: 700, fontSize: 15, letterSpacing: "-0.04em" }}>ja</Box>
+      <Box sx={{ flex: 1 }}>
+        <Typography sx={{ fontFamily: fonts.display, fontWeight: 600, fontSize: 15, lineHeight: 1.1, letterSpacing: "-0.01em" }}>Job Agent</Typography>
+        <Stack direction="row" spacing={0.75} alignItems="center"><Dot color={color} pulse={state === "working"} /><Typography variant="caption">{state === "working" ? "working" : state === "paused" ? "paused" : "idle"}</Typography></Stack>
+      </Box>
+    </Stack>
+  );
+}
+
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const loc = useLocation(); const nav = useNavigate();
+  const { tasks, me } = useApp();
+  return (
+    <Box sx={{ height: "100%", display: "flex", flexDirection: "column", bgcolor: tokens.surfaceAlt }}>
+      <Brand />
+      <List sx={{ px: 1.5, flex: 1 }}>
+        {NAV.map((n) => {
+          const active = loc.pathname === n.to;
+          return (
+            <ListItemButton key={n.to} selected={active} onClick={() => { nav(n.to); onNavigate?.(); }}
+              sx={{ mb: 0.25, py: 0.9, color: active ? tokens.ink : tokens.ink2, "&.Mui-selected": { bgcolor: alpha(tokens.ink, 0.06), "&:hover": { bgcolor: alpha(tokens.ink, 0.08) } }, "&:hover": { bgcolor: alpha(tokens.ink, 0.04) } }}>
+              <ListItemIcon sx={{ minWidth: 32, color: active ? tokens.ink : tokens.ink3 }}>{n.icon}</ListItemIcon>
+              <ListItemText primary={n.label} primaryTypographyProps={{ fontSize: "0.875rem", fontWeight: active ? 600 : 500 }} />
+              {n.to === "/tasks" && tasks.length > 0 && <Badge badgeContent={tasks.length} color="warning" sx={{ mr: 1.5, "& .MuiBadge-badge": { fontFamily: fonts.mono, fontWeight: 600 } }} />}
+            </ListItemButton>
+          );
+        })}
+      </List>
+      <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, py: 1.5, borderTop: `1px solid ${tokens.line}` }}>
+        <Avatar sx={{ width: 28, height: 28, fontSize: 13, bgcolor: tokens.signalSoft, color: tokens.signal, fontWeight: 700 }}>{(me?.name || me?.email || "?").slice(0, 1).toUpperCase()}</Avatar>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>{me?.name || "You"}</Typography>
+          <Typography variant="caption" noWrap display="block">{me?.email}</Typography>
+        </Box>
+        <Tooltip title="Sign out"><IconButton size="small" onClick={() => { setToken(null); location.href = "/login"; }}><LogoutRoundedIcon fontSize="small" /></IconButton></Tooltip>
+      </Stack>
+    </Box>
+  );
+}
+
+function Shell() {
+  const mobile = useMediaQuery("(max-width:900px)");
+  const [open, setOpen] = useState(false);
   const loc = useLocation();
-  const nav = useNavigate();
-  const [me, setMe] = useState<any>(null);
-  const [tasks, setTasks] = useState(0);
-
-  useEffect(() => {
-    if (!token()) return;
-    api("/api/auth/me").then(setMe).catch(() => setToken(null));
-    const tick = () => api("/api/tasks").then((t) => setTasks(t.length)).catch(() => {});
-    tick();
-    const id = setInterval(tick, 20000);
-    return () => clearInterval(id);
-  }, [loc.pathname]);
-
-  if (!token()) return <Routes><Route path="*" element={<Login />} /></Routes>;
-
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [loc.pathname]);
   return (
     <Box sx={{ display: "flex", minHeight: "100vh" }}>
-      <Drawer variant="permanent" sx={{ width: 220, "& .MuiDrawer-paper": { width: 220, boxSizing: "border-box", borderRight: "1px solid #e5e7eb" } }}>
-        <Toolbar><Typography variant="h6" fontWeight={700}>Job Agent</Typography></Toolbar>
-        <List>
-          {NAV.map((n) => (
-            <ListItemButton key={n.to} selected={loc.pathname === n.to} onClick={() => nav(n.to)}>
-              <ListItemIcon>{n.icon}</ListItemIcon>
-              <ListItemText primary={n.label} />
-              {n.to === "/tasks" && tasks > 0 && <Chip size="small" color="warning" label={tasks} />}
-            </ListItemButton>
-          ))}
-        </List>
-      </Drawer>
-      <Box sx={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <AppBar position="static" color="transparent" elevation={0} sx={{ borderBottom: "1px solid #e5e7eb", bgcolor: "white" }}>
-          <Toolbar sx={{ justifyContent: "flex-end", gap: 2 }}>
-            <Typography variant="body2" color="text.secondary">{me?.email}</Typography>
-            <Button size="small" onClick={() => { setToken(null); nav("/login"); }}>Sign out</Button>
-          </Toolbar>
-        </AppBar>
-        <Box sx={{ p: 3, flex: 1 }}>
+      {mobile ? (
+        <Drawer open={open} onClose={() => setOpen(false)} PaperProps={{ sx: { width: WIDTH } }}><Sidebar onNavigate={() => setOpen(false)} /></Drawer>
+      ) : (
+        <Box component="nav" sx={{ width: WIDTH, flexShrink: 0, position: "sticky", top: 0, height: "100vh", borderRight: `1px solid ${tokens.line}` }}><Sidebar /></Box>
+      )}
+      <Box component="main" sx={{ flex: 1, minWidth: 0 }}>
+        {mobile && (
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 1.5, py: 1, borderBottom: `1px solid ${tokens.line}`, bgcolor: tokens.surface, position: "sticky", top: 0, zIndex: 5 }}>
+            <IconButton onClick={() => setOpen(true)} aria-label="open navigation"><MenuRoundedIcon /></IconButton>
+            <Typography sx={{ fontFamily: fonts.display, fontWeight: 600 }}>Job Agent</Typography>
+          </Stack>
+        )}
+        <Box sx={{ p: { xs: 2, sm: 3, lg: 4 }, maxWidth: 1320, mx: "auto" }}>
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/pipeline" element={<Pipeline />} />
@@ -82,4 +116,9 @@ export default function App() {
       </Box>
     </Box>
   );
+}
+
+export default function App() {
+  if (!token()) return <Routes><Route path="*" element={<Login />} /></Routes>;
+  return <AppProvider><Shell /></AppProvider>;
 }

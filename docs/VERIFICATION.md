@@ -38,6 +38,7 @@ extraction, screening-answer resolution, inbox rule buckets and matching, scorin
 | Recruiter thread → application (`followup.application_from_mail`) | Confirmed 2026-12-13 live: the Stewart Title thread became application #279 (source email, applied 3 Dec, recruiter address captured, Gmail link) |
 | Job-alert mining (`inbox/alerts.py`): link unwrapping, portal id canonicalisation, page-title parsing | Confirmed by unit tests; live alert mail not yet processed |
 | Schema upgrade of an existing database (`_add_missing_columns`) | Confirmed 2026-12-13 on a copy of the 278-application dev database |
+| Dashboard redesign (theme, shell, Overview with live agent feed + stats/activity endpoints, Pipeline table/board + side panel, Tasks, Runs, Portals, Settings, Profile, Login) | Confirmed 2026-12-13: built clean (tsc + vite) and inspected in Chrome against a copy of the dev database at 1440px and emulated iPhone width; every page, the side panel, board view and mobile drawer render with real data. Live-run stage tracking in the agent card is derived from the run log and has not yet been watched during an actual run |
 | Docker build + run | Confirmed 2026-12-13: `docker compose build` succeeds after fixing the dashboard copy path; container serves `/` (200) and `/api/auth/register` (200) |
 
 ## Browser

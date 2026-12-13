@@ -255,7 +255,14 @@ async def summary(user: User = Depends(current_user), db: Session = Depends(get_
                              .order_by(EmailEvent.id.desc()).limit(10)).all()
     portals = db.scalars(select(PortalSession).where(PortalSession.user_id == user.id)).all()
     flag = db.get(GlobalFlag, "paused")
-    return {"counts": counts, "applied_last_24h": today, "open_tasks": open_tasks,
+    next_run = None
+    try:
+        from app.worker.scheduler import scheduler as _sched
+        job = _sched.get_job("daily")
+        next_run = job.next_run_time if job else None
+    except Exception:
+        next_run = None
+    return {"counts": counts, "applied_last_24h": today, "open_tasks": open_tasks, "next_run": next_run,
             "last_run": _ser_run(last) if last else None, "running": user.id in _running and not _running[user.id].done(),
             "gmail": {"connected": bool(gmail), "account": gmail.account_email if gmail else "",
                       "last_sync": gmail.last_sync if gmail else None, "unmatched": unmatched,
@@ -266,6 +273,83 @@ async def summary(user: User = Depends(current_user), db: Session = Depends(get_
             "portals": {p.portal: p.status for p in portals},
             "global_paused": bool(flag and flag.value == "1"), "user_paused": user.paused,
             "llm": await llm_router.health()}
+
+
+@router.get("/stats")
+def stats(days: int = 14, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Real numbers for the dashboard: per-day discovered/applied, the funnel, and the score spread."""
+    days = max(7, min(days, 60))
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = db.scalars(select(Application).join(Posting).where(Application.user_id == user.id,
+                                                              Application.updated_at >= since)).all()
+    by_day: dict[str, dict] = {}
+    for i in range(days):
+        d = (datetime.now(timezone.utc) - timedelta(days=days - 1 - i)).date().isoformat()
+        by_day[d] = {"day": d, "discovered": 0, "applied": 0}
+    for a in rows:
+        for h in a.history or []:
+            day = (h.get("at") or "")[:10]
+            if day in by_day:
+                if h.get("status") == "discovered":
+                    by_day[day]["discovered"] += 1
+                elif h.get("status") == "applied" and h is next((x for x in a.history if x.get("status") == "applied"), None):
+                    by_day[day]["applied"] += 1
+    all_apps = db.scalars(select(Application).where(Application.user_id == user.id)).all()
+    funnel = {"discovered": len(all_apps), "shortlisted": 0, "applied": 0, "screening": 0, "interviewing": 0, "offer": 0, "rejected": 0}
+    order = {"discovered": 0, "shortlisted": 1, "applying": 1, "needs_human": 1, "applied": 2, "incomplete": 2,
+             "screening": 3, "interviewing": 4, "offer": 5}
+    for a in all_apps:
+        seen = {h.get("status") for h in a.history or []} | {a.status}
+        if seen & {"shortlisted", "applying", "needs_human", "applied", "incomplete", "screening", "interviewing", "offer"}:
+            funnel["shortlisted"] += 1
+        if seen & {"applied", "incomplete", "screening", "interviewing", "offer"}:
+            funnel["applied"] += 1
+        if seen & {"screening", "interviewing", "offer"}:
+            funnel["screening"] += 1
+        if seen & {"interviewing", "offer"}:
+            funnel["interviewing"] += 1
+        if "offer" in seen:
+            funnel["offer"] += 1
+        if a.status == "rejected":
+            funnel["rejected"] += 1
+    buckets = {"0-39": 0, "40-59": 0, "60-79": 0, "80-100": 0}
+    for a in all_apps:
+        if a.score is None:
+            continue
+        s = a.score
+        buckets["0-39" if s < 40 else "40-59" if s < 60 else "60-79" if s < 80 else "80-100"] += 1
+    by_source: dict[str, int] = {}
+    for a in all_apps:
+        if a.status in ("applied", "screening", "interviewing", "offer", "rejected", "incomplete"):
+            by_source[a.posting.source] = by_source.get(a.posting.source, 0) + 1
+    return {"days": list(by_day.values()), "funnel": funnel, "scores": buckets, "applied_by_source": by_source,
+            "order": order}
+
+
+@router.get("/activity")
+def activity(limit: int = 40, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """What the agent (and the user) did recently, newest first: status moves, e-mails, runs."""
+    events: list[dict] = []
+    apps = db.scalars(select(Application).join(Posting).where(Application.user_id == user.id)
+                      .order_by(Application.updated_at.desc()).limit(120)).all()
+    for a in apps:
+        for h in (a.history or [])[-6:]:
+            if h.get("status") == "discovered":
+                continue
+            events.append({"at": h.get("at"), "kind": "status", "status": h.get("status"), "note": h.get("note", ""),
+                           "application_id": a.id, "company": a.posting.company, "title": a.posting.title})
+    for m in db.scalars(select(OutboundEmail).where(OutboundEmail.user_id == user.id).order_by(OutboundEmail.id.desc()).limit(30)).all():
+        app = db.get(Application, m.application_id) if m.application_id else None
+        events.append({"at": (m.sent_at or m.created_at).isoformat(timespec="seconds") if (m.sent_at or m.created_at) else None,
+                       "kind": "email", "status": m.status, "email_kind": m.kind or "application", "to": m.to_addr,
+                       "application_id": m.application_id, "company": app.posting.company if app else "",
+                       "title": app.posting.title if app else ""})
+    for r in db.scalars(select(Run).where(Run.user_id == user.id).order_by(Run.id.desc()).limit(10)).all():
+        events.append({"at": (r.ended_at or r.started_at).isoformat(timespec="seconds"), "kind": "run", "status": r.status,
+                       "run_id": r.id, "trigger": r.trigger, "counts": r.counts or {}})
+    events = [e for e in events if e.get("at")]
+    events.sort(key=lambda e: e["at"], reverse=True)
+    return events[:limit]
 
 
 @router.get("/admin/flags")

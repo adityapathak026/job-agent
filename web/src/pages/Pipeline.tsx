@@ -1,158 +1,174 @@
-import { useEffect, useState } from "react";
-import { Alert, Box, Chip, Dialog, DialogContent, DialogTitle, Link, MenuItem, Select, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
-import { api, post, STATUS_COLORS, token } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { Box, Button, Chip, IconButton, InputAdornment, MenuItem, Select, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
+import { useSearchParams } from "react-router-dom";
+import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import TableRowsRoundedIcon from "@mui/icons-material/TableRowsRounded";
+import ViewKanbanRoundedIcon from "@mui/icons-material/ViewKanbanRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import WorkOutlineRoundedIcon from "@mui/icons-material/WorkOutlineRounded";
+import { api } from "../api";
+import { fonts, tokens } from "../theme";
+import { useApp } from "../components/AppContext";
+import JobPanel from "../components/JobPanel";
+import { EmptyState, PageHeader, ScoreRing, SkeletonRows, STATUS_META, StatusChip, TimeAgo, sourceLabel, statusMeta } from "../components/ui";
 
-const STATUSES = ["", "shortlisted", "needs_human", "applied", "incomplete", "screening", "interviewing", "offer", "rejected", "skipped", "expired", "discovered"];
-const MANUAL = ["applied", "screening", "interviewing", "offer", "rejected", "skipped"];
-const VERDICT: Record<string, "success" | "warning" | "error" | "default" | "info"> = {
-  confirmed: "success", unconfirmed: "warning", needs_human: "warning", failed: "error", skipped: "default", dry_run: "info", expired: "default",
-};
-const CHANNEL: Record<string, string> = { company_site: "company career page", greenhouse: "Greenhouse board", lever: "Lever board", ashby: "Ashby board" };
-
-/** Evidence screenshots need the bearer token, so they are fetched and shown as blobs. */
-function Evidence({ appId, idx, label }: { appId: number; idx: number; label: string }) {
-  const [src, setSrc] = useState("");
-  useEffect(() => {
-    let url = "";
-    fetch(`/api/applications/${appId}/evidence/${idx}`, { headers: { Authorization: `Bearer ${token()}` } })
-      .then((r) => (r.ok ? r.blob() : Promise.reject())).then((b) => { url = URL.createObjectURL(b); setSrc(url); }).catch(() => {});
-    return () => { if (url) URL.revokeObjectURL(url); };
-  }, [appId, idx]);
-  if (!src) return null;
-  return (
-    <Box sx={{ width: 300 }}>
-      <Typography variant="caption" color="text.secondary">{label}</Typography>
-      <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={label} style={{ width: "100%", border: "1px solid #ddd", borderRadius: 4 }} /></a>
-    </Box>
-  );
-}
-
-function Submission({ app }: { app: any }) {
-  const s = app.submission || {};
-  const [emails, setEmails] = useState<any[]>([]);
-  useEffect(() => { api(`/api/emails?application_id=${app.id}`).then(setEmails).catch(() => setEmails([])); }, [app.id]);
-  if (!s.channel && !emails.length) return null;
-  const stage = (path: string) => (path.match(/-(before-submit|after-submit|captcha|needs-human|no-form|stuck|sdui-stall|[a-z-]+)\.png$/)?.[1] || "evidence").replace(/-/g, " ");
-  const evidenceIdx = (path: string) => (app.evidence || []).indexOf(path);
-  return (
-    <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 1.5 }}>
-      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
-        <Typography variant="subtitle2" sx={{ flex: 1 }}>Submission summary</Typography>
-        {s.verdict && <Chip size="small" label={s.verdict.replace("_", " ")} color={VERDICT[s.verdict] || "default"} />}
-        {s.channel && <Chip size="small" variant="outlined" label={`via ${CHANNEL[s.channel] || s.channel}`} />}
-        {s.mode && <Chip size="small" variant="outlined" label={s.mode.replace("_", " ")} />}
-      </Stack>
-      {s.verdict === "confirmed" && <Alert severity="success" sx={{ mb: 1 }}>The page confirmed the submission{s.confirmation ? `: “${s.confirmation}”` : "."}</Alert>}
-      {s.verdict === "unconfirmed" && <Alert severity="warning" sx={{ mb: 1 }}>Submit was clicked but no confirmation text was seen. Check the after-submit screenshot and the portal's applied list.</Alert>}
-      {s.follow_up?.status === "replied" && <Alert severity="info" sx={{ mb: 1 }}>{s.follow_up.to} has replied, so no follow-up was sent. Run a mail sync to classify the reply.</Alert>}
-      {s.channel && (
-        <Typography variant="body2">
-          {s.at && <>{new Date(s.at).toLocaleString()} · </>}
-          <Link href={s.url} target="_blank" rel="noreferrer">{s.url}</Link>
-          {s.resume && <> · résumé <b>{s.resume}</b></>}
-        </Typography>
-      )}
-      {s.reason && s.verdict !== "confirmed" && <Typography variant="body2" color="text.secondary">{s.reason}</Typography>}
-      {s.answers && Object.keys(s.answers).length > 0 && (
-        <Box sx={{ mt: 1 }}><Typography variant="caption" color="text.secondary">Answers submitted</Typography>
-          {Object.entries(s.answers).map(([k, v]) => <Typography key={k} variant="body2">• {k}: <b>{String(v)}</b></Typography>)}
-        </Box>
-      )}
-      {(s.blocks?.length > 0 || s.warns?.length > 0) && (
-        <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>{[...(s.blocks || []), ...(s.warns || [])].join(" · ")}</Typography>
-      )}
-      {s.evidence?.length > 0 && (
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-          {s.evidence.map((e: string) => evidenceIdx(e) >= 0 && <Evidence key={e} appId={app.id} idx={evidenceIdx(e)} label={stage(e)} />)}
-        </Stack>
-      )}
-      {emails.map((m) => (
-        <Box key={m.id} sx={{ mt: 1.5, pt: 1, borderTop: "1px dashed", borderColor: "divider" }}>
-          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-            <Typography variant="subtitle2">{m.kind === "follow_up" ? "Follow-up" : m.kind === "manual" ? "Your own e-mail" : "E-mail"} to {m.to}</Typography>
-            <Chip size="small" label={m.status.replace("_", " ")} color={m.status === "sent" ? "success" : m.status === "failed" ? "error" : "default"} />
-            {m.sent_at && <Typography variant="caption" color="text.secondary">{new Date(m.sent_at).toLocaleString()}</Typography>}
-            {m.resume && <Typography variant="caption" color="text.secondary">· attached {m.resume}</Typography>}
-          </Stack>
-          {m.error && <Typography variant="body2" color="error.main">{m.error}</Typography>}
-          <Typography variant="body2"><b>Subject:</b> {m.subject}</Typography>
-          <Typography variant="body2" component="pre" sx={{ whiteSpace: "pre-wrap", fontFamily: "inherit", m: 0, maxHeight: 200, overflow: "auto", bgcolor: "#f5f6f8", p: 1, borderRadius: 1 }}>{m.body}</Typography>
-        </Box>
-      ))}
-    </Box>
-  );
-}
+const FILTERS: { key: string; label: string; statuses: string[] }[] = [
+  { key: "all", label: "All", statuses: [] },
+  { key: "queue", label: "Queue", statuses: ["shortlisted", "applying", "needs_human"] },
+  { key: "applied", label: "Applied", statuses: ["applied", "incomplete"] },
+  { key: "conversation", label: "In conversation", statuses: ["screening", "interviewing", "offer"] },
+  { key: "closed", label: "Closed", statuses: ["rejected", "skipped", "expired"] },
+  { key: "discovered", label: "Unscored", statuses: ["discovered"] },
+];
+const COLUMNS: { key: string; label: string; statuses: string[]; hint: string }[] = [
+  { key: "queue", label: "Queue", statuses: ["shortlisted", "applying", "needs_human"], hint: "Scored above threshold, waiting to be submitted" },
+  { key: "applied", label: "Applied", statuses: ["applied", "incomplete"], hint: "Submitted; waiting on the employer" },
+  { key: "screening", label: "Screening", statuses: ["screening"], hint: "Recruiter screen or assessment" },
+  { key: "interviewing", label: "Interviewing", statuses: ["interviewing"], hint: "Interview rounds" },
+  { key: "offer", label: "Offer", statuses: ["offer"], hint: "Offer stage" },
+  { key: "closed", label: "Closed", statuses: ["rejected", "skipped", "expired"], hint: "Rejected, skipped or expired" },
+];
+type Sort = "updated" | "score" | "company";
+const SUBMITTED: Record<string, string> = { company_site: "career page", email_manual: "your e-mail" };
 
 export default function Pipeline() {
-  const [rows, setRows] = useState<any[]>([]);
-  const [status, setStatus] = useState("");
-  const [q, setQ] = useState("");
+  const [params, setParams] = useSearchParams();
+  const { refresh } = useApp();
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [q, setQ] = useState(params.get("q") || "");
+  const [sort, setSort] = useState<Sort>("updated");
+  const [source, setSource] = useState("");
+  const [view, setView] = useState<"table" | "board">((localStorage.getItem("pipeline-view") as any) || "table");
   const [sel, setSel] = useState<any>(null);
-  const load = () => api(`/api/applications?limit=400${status ? `&status=${status}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`).then(setRows);
-  useEffect(() => { load(); }, [status, q]);
+  const statusParam = params.get("status") || "";
+  const filter = FILTERS.find((f) => f.statuses.join(",") === statusParam) || (statusParam ? { key: "custom", label: statusParam.split(",").map((s) => statusMeta(s).label).join(" + "), statuses: statusParam.split(",") } : FILTERS[0]);
+
+  const load = async () => { setRows(await api("/api/applications?limit=1000")); };
+  useEffect(() => { load(); }, []);
+  useEffect(() => { localStorage.setItem("pipeline-view", view); }, [view]);
+
+  const sources = useMemo(() => Array.from(new Set((rows || []).map((r) => r.posting.source))).sort(), [rows]);
+  const visible = useMemo(() => {
+    let out = rows || [];
+    if (filter.statuses.length) out = out.filter((r) => filter.statuses.includes(r.status));
+    if (source) out = out.filter((r) => r.posting.source === source);
+    if (q.trim()) { const needle = q.toLowerCase(); out = out.filter((r) => `${r.posting.company} ${r.posting.title} ${r.posting.location}`.toLowerCase().includes(needle)); }
+    const by: Record<Sort, (a: any, b: any) => number> = {
+      updated: (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+      score: (a, b) => (b.score ?? -1) - (a.score ?? -1),
+      company: (a, b) => (a.posting.company || "").localeCompare(b.posting.company || ""),
+    };
+    return [...out].sort(by[sort]);
+  }, [rows, filter.statuses.join(","), source, q, sort]);
+  const counts = useMemo(() => { const m: Record<string, number> = {}; for (const r of rows || []) m[r.status] = (m[r.status] || 0) + 1; return m; }, [rows]);
+  const countFor = (statuses: string[]) => statuses.length ? statuses.reduce((n, s) => n + (counts[s] || 0), 0) : (rows || []).length;
+  const setFilter = (statuses: string[]) => { const n = new URLSearchParams(params); if (statuses.length) n.set("status", statuses.join(",")); else n.delete("status"); setParams(n, { replace: true }); };
+  const onChanged = async () => { await load(); refresh(); if (sel) { const fresh = (await api(`/api/applications?limit=1000`)).find((x: any) => x.id === sel.id); setSel(fresh || null); } };
+
+  const Card = ({ r }: { r: any }) => (
+    <Box onClick={() => setSel(r)} sx={{ p: 1.5, bgcolor: tokens.surface, border: `1px solid ${tokens.line}`, borderRadius: 2, cursor: "pointer", transition: "all .15s", "&:hover": { borderColor: tokens.lineStrong, boxShadow: "0 6px 18px rgba(21,23,28,.07)", transform: "translateY(-1px)" } }}>
+      <Stack direction="row" spacing={1.25} alignItems="flex-start">
+        <ScoreRing score={r.score} size={34} why={r.why} breakdown={r.breakdown} />
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.3 }} noWrap title={r.posting.title}>{r.posting.title || "(untitled)"}</Typography>
+          <Typography variant="caption" display="block" noWrap>{r.posting.company || "Unknown company"}{r.posting.location && ` · ${r.posting.location}`}</Typography>
+        </Box>
+      </Stack>
+      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 1 }} flexWrap="wrap" useFlexGap>
+        <Chip size="small" variant="outlined" label={sourceLabel(r.posting.source)} sx={{ height: 20 }} />
+        {r.status === "needs_human" && <StatusChip status={r.status} />}
+        {r.status === "incomplete" && <StatusChip status={r.status} />}
+        {r.submission?.email && <Chip size="small" variant="outlined" label={`✉ ${r.submission.email.status.replace("_", " ")}`} sx={{ height: 20 }} />}
+        <Box sx={{ flex: 1 }} />
+        <TimeAgo iso={r.updated_at} />
+      </Stack>
+    </Box>
+  );
 
   return (
-    <Stack spacing={2}>
-      <Stack direction="row" spacing={2} alignItems="center">
-        <Typography variant="h5" fontWeight={700} sx={{ flex: 1 }}>Pipeline</Typography>
-        <TextField size="small" placeholder="search company / title" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select size="small" value={status} onChange={(e) => setStatus(e.target.value)} displayEmpty>
-          {STATUSES.map((s) => <MenuItem key={s} value={s}>{s || "all statuses"}</MenuItem>)}
-        </Select>
-      </Stack>
-      <Table size="small">
-        <TableHead><TableRow><TableCell>Status</TableCell><TableCell>Score</TableCell><TableCell>Company</TableCell><TableCell>Title</TableCell><TableCell>Source</TableCell><TableCell>Submitted via</TableCell><TableCell>Updated</TableCell></TableRow></TableHead>
-        <TableBody>
-          {rows.map((r) => (
-            <TableRow key={r.id} hover sx={{ cursor: "pointer" }} onClick={() => setSel(r)}>
-              <TableCell><Chip size="small" label={r.status} color={STATUS_COLORS[r.status] || "default"} /></TableCell>
-              <TableCell>{r.score ?? "—"}</TableCell>
-              <TableCell>{r.posting.company}</TableCell>
-              <TableCell>{r.posting.title}</TableCell>
-              <TableCell>{r.posting.source}</TableCell>
-              <TableCell>
-                {r.submission?.channel && <Chip size="small" variant="outlined" label={CHANNEL[r.submission.channel] || r.submission.channel} color={VERDICT[r.submission.verdict] || "default"} />}
-                {r.submission?.email && <Chip size="small" variant="outlined" sx={{ ml: 0.5 }} label={`✉ ${r.submission.email.status.replace("_", " ")}`} color={r.submission.email.status === "sent" ? "success" : "default"} />}
-              </TableCell>
-              <TableCell>{new Date(r.updated_at).toLocaleDateString()}</TableCell>
-            </TableRow>
-          ))}
-          {!rows.length && <TableRow><TableCell colSpan={7}><Typography color="text.secondary">No applications match.</Typography></TableCell></TableRow>}
-        </TableBody>
-      </Table>
+    <Stack spacing={2.5}>
+      <PageHeader title="Pipeline" subtitle="Every posting the agent has seen, from discovery to outcome. Click any row for the full audit trail and actions."
+        actions={<ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v) => v && setView(v)}>
+          <ToggleButton value="table" aria-label="table view"><Tooltip title="Table"><TableRowsRoundedIcon fontSize="small" /></Tooltip></ToggleButton>
+          <ToggleButton value="board" aria-label="board view"><Tooltip title="Board"><ViewKanbanRoundedIcon fontSize="small" /></Tooltip></ToggleButton>
+        </ToggleButtonGroup>} />
 
-      <Dialog open={!!sel} onClose={() => setSel(null)} maxWidth="md" fullWidth>
-        {sel && (<>
-          <DialogTitle>{sel.posting.company} — {sel.posting.title}</DialogTitle>
-          <DialogContent>
-            <Stack spacing={2}>
-              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                <Chip label={sel.status} color={STATUS_COLORS[sel.status]} />
-                <Chip variant="outlined" label={`score ${sel.score ?? "—"}`} />
-                <Chip variant="outlined" label={sel.posting.source} />
-                <Link href={sel.posting.url} target="_blank" rel="noreferrer">open posting</Link>
-                {sel.posting.apply_url && sel.posting.apply_url !== sel.posting.url && <Link href={sel.posting.apply_url} target="_blank" rel="noreferrer">apply link</Link>}
-                {sel.contact_emails?.length > 0 && <Typography variant="body2" color="text.secondary">recruiter: {sel.contact_emails.join(", ")}</Typography>}
-                <Box sx={{ flex: 1 }} />
-                <Select size="small" value="" displayEmpty onChange={async (e) => { await post(`/api/applications/${sel.id}/status`, { status: e.target.value }); setSel(null); load(); }}>
-                  <MenuItem value="" disabled>set status manually…</MenuItem>
-                  {MANUAL.map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
-                </Select>
-              </Stack>
-              <Submission app={sel} />
-              {sel.why && <Typography variant="body2"><b>Why this score:</b> {sel.why}</Typography>}
-              {sel.breakdown && Object.keys(sel.breakdown).length > 0 && (
-                <Typography variant="caption" color="text.secondary">{Object.entries(sel.breakdown).map(([k, v]) => `${k} ${v}`).join(" · ")}</Typography>
-              )}
-              {sel.notes && <Typography variant="body2" color="text.secondary">{sel.notes}</Typography>}
-              <Box><Typography variant="subtitle2">History</Typography>
-                {(sel.history || []).map((h: any, i: number) => <Typography key={i} variant="body2">{h.at?.slice(0, 16)} · {h.status} {h.note && `— ${h.note}`}</Typography>)}
+      <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }}>
+        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ flex: 1 }}>
+          {FILTERS.map((f) => {
+            const active = filter.key === f.key;
+            return <Chip key={f.key} label={<span>{f.label} <Box component="span" sx={{ fontFamily: fonts.mono, opacity: 0.7, ml: 0.5 }}>{countFor(f.statuses)}</Box></span>} onClick={() => setFilter(f.statuses)} variant={active ? "filled" : "outlined"} sx={{ bgcolor: active ? tokens.ink : undefined, color: active ? "#fff" : undefined, "&:hover": { bgcolor: active ? tokens.ink : tokens.surfaceAlt } }} />;
+          })}
+          {filter.key === "custom" && <Chip label={filter.label} onDelete={() => setFilter([])} sx={{ bgcolor: tokens.ink, color: "#fff", "& .MuiChip-deleteIcon": { color: "#fff" } }} />}
+        </Stack>
+        <TextField placeholder="Search company, title, location" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 260 }}
+          InputProps={{ startAdornment: <InputAdornment position="start"><SearchRoundedIcon fontSize="small" /></InputAdornment>, endAdornment: q && <IconButton size="small" onClick={() => setQ("")}><CloseRoundedIcon fontSize="small" /></IconButton> }} />
+        <Stack direction="row" spacing={1.5}>
+          <Select size="small" value={source} onChange={(e) => setSource(e.target.value)} displayEmpty sx={{ minWidth: 140, flex: 1 }}>
+            <MenuItem value="">All sources</MenuItem>
+            {sources.map((s) => <MenuItem key={s} value={s}>{sourceLabel(s)}</MenuItem>)}
+          </Select>
+          <Select size="small" value={sort} onChange={(e) => setSort(e.target.value as Sort)} sx={{ minWidth: 150, flex: 1 }}>
+            <MenuItem value="updated">Recently updated</MenuItem>
+            <MenuItem value="score">Highest match</MenuItem>
+            <MenuItem value="company">Company A–Z</MenuItem>
+          </Select>
+        </Stack>
+      </Stack>
+
+      {rows === null ? <SkeletonRows rows={8} /> : !visible.length ? (
+        <EmptyState icon={<WorkOutlineRoundedIcon />} title={rows.length ? "No postings match these filters" : "No postings yet"}
+          body={rows.length ? "Try another stage, source or search term." : "Connect a portal and run the agent. Everything it finds shows up here, scored and tracked."}
+          action={rows.length ? <Button onClick={() => { setFilter([]); setQ(""); setSource(""); }}>Clear filters</Button> : undefined} />
+      ) : view === "table" ? (
+        <Box sx={{ border: `1px solid ${tokens.line}`, borderRadius: 3, overflow: "hidden", bgcolor: tokens.surface }}>
+          <Table size="small">
+            <TableHead><TableRow><TableCell sx={{ width: 64 }}>Match</TableCell><TableCell>Role</TableCell><TableCell>Status</TableCell><TableCell>Source</TableCell><TableCell>Submitted via</TableCell><TableCell align="right">Updated</TableCell></TableRow></TableHead>
+            <TableBody>
+              {visible.map((r, i) => (
+                <TableRow key={r.id} hover sx={{ cursor: "pointer", animation: `rise .3s ease ${Math.min(i, 12) * 20}ms both` }} onClick={() => setSel(r)}>
+                  <TableCell><ScoreRing score={r.score} size={34} why={r.why} breakdown={r.breakdown} /></TableCell>
+                  <TableCell sx={{ maxWidth: 420 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap title={r.posting.title}>{r.posting.title || "(untitled)"}</Typography>
+                    <Typography variant="caption" noWrap display="block">{r.posting.company || "Unknown company"}{r.posting.location && ` · ${r.posting.location}`}</Typography>
+                  </TableCell>
+                  <TableCell><StatusChip status={r.status} /></TableCell>
+                  <TableCell><Typography variant="body2">{sourceLabel(r.posting.source)}</Typography></TableCell>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.5}>
+                      {r.submission?.channel && <Chip size="small" variant="outlined" label={SUBMITTED[r.submission.channel] || sourceLabel(r.submission.channel)} color={r.submission.verdict === "confirmed" ? "success" : r.submission.verdict === "unconfirmed" ? "warning" : "default"} />}
+                      {r.submission?.email && <Chip size="small" variant="outlined" label={`✉ ${r.submission.email.status.replace("_", " ")}`} color={r.submission.email.status === "sent" ? "success" : "default"} />}
+                    </Stack>
+                  </TableCell>
+                  <TableCell align="right"><TimeAgo iso={r.updated_at} /></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Box>
+      ) : (
+        <Box sx={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "minmax(260px, 1fr)", gap: 2, overflowX: "auto", pb: 1, mx: -1, px: 1 }}>
+          {COLUMNS.map((col) => {
+            const items = visible.filter((r) => col.statuses.includes(r.status));
+            const m = STATUS_META[col.statuses[0]];
+            return (
+              <Box key={col.key} sx={{ bgcolor: tokens.surfaceAlt, border: `1px solid ${tokens.line}`, borderRadius: 3, p: 1.25, minHeight: 240 }}>
+                <Tooltip title={col.hint}><Stack direction="row" spacing={1} alignItems="center" sx={{ px: 0.5, mb: 1.25 }}>
+                  <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: m?.color || tokens.ink3 }} />
+                  <Typography variant="subtitle2" sx={{ flex: 1 }}>{col.label}</Typography>
+                  <Typography variant="caption" sx={{ fontFamily: fonts.mono }}>{items.length}</Typography>
+                </Stack></Tooltip>
+                <Stack spacing={1}>
+                  {items.slice(0, 40).map((r) => <Card key={r.id} r={r} />)}
+                  {items.length > 40 && <Typography variant="caption" sx={{ textAlign: "center" }}>+{items.length - 40} more, use the table to see all</Typography>}
+                  {!items.length && <Typography variant="caption" sx={{ textAlign: "center", py: 3 }}>empty</Typography>}
+                </Stack>
               </Box>
-              {sel.posting.description && <Box><Typography variant="subtitle2">Description</Typography><Typography variant="body2" sx={{ whiteSpace: "pre-wrap", maxHeight: 240, overflow: "auto" }}>{sel.posting.description}</Typography></Box>}
-            </Stack>
-          </DialogContent>
-        </>)}
-      </Dialog>
+            );
+          })}
+        </Box>
+      )}
+      <JobPanel app={sel} onClose={() => setSel(null)} onChanged={onChanged} />
     </Stack>
   );
 }

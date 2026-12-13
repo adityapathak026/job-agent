@@ -100,9 +100,12 @@ def title_company_from_page_title(source: str, page_title: str) -> tuple[str, st
 
 
 def reconcile_old_alerts(db: Session, user_id: int) -> int:
-    """Earlier runs may have classified alert digests as something that needs a reply."""
+    """Earlier runs may have flagged noise (alert digests, unrelated mail, acknowledgements)
+    as needing a reply. Only real recruiter mail may ask for the user's attention."""
     n = 0
     for ev in db.scalars(select(EmailEvent).where(EmailEvent.user_id == user_id, EmailEvent.needs_reply.is_(True))).all():
         if gmail_client.ALERT_SENDERS.search(ev.sender or ""):
             ev.bucket, ev.needs_reply, n = "alert", False, n + 1
+        elif ev.bucket in ("alert", "unrelated", "acknowledgement"):
+            ev.needs_reply, n = False, n + 1
     return n
