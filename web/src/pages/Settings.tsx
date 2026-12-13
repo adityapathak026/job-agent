@@ -12,6 +12,7 @@ export default function Settings() {
   const [flags, setFlags] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [allowSend, setAllowSend] = useState(true);
+  const [showSmtp, setShowSmtp] = useState(false);
   const qs = new URLSearchParams(location.search);
   const [msg, setMsg] = useState(qs.get("gmail") === "connected" ? "Gmail connected." : qs.get("gmail") === "error" ? `Gmail connection failed: ${qs.get("reason") || "unknown error"}` : "");
   const load = async () => {
@@ -71,7 +72,9 @@ export default function Settings() {
           Easiest: connect Gmail below with sending allowed. Otherwise add any mailbox by SMTP (for Gmail without OAuth: an App Password from myaccount.google.com/apppasswords, smtp.gmail.com, port 587). SMTP passwords are encrypted on this server and only used to send.
         </Typography>
         {mail?.via === "gmail" && <Alert severity="success" sx={{ mb: 1 }}>Sending as <b>{mail.from_addr}</b> through Gmail (OAuth). {mail.smtp && "The SMTP account below is kept as a fallback."}</Alert>}
-        {mail?.smtp ? (
+        {mail?.via === "gmail" && !mail?.smtp && !showSmtp ? (
+          <Button size="small" onClick={() => setShowSmtp(true)}>Add an SMTP fallback (optional)</Button>
+        ) : mail?.smtp ? (
           <Stack direction="row" spacing={1} alignItems="center">
             <Typography variant="body2">SMTP account <b>{mail.smtp.username}</b> via {mail.smtp.host}:{mail.smtp.port}{mail.via === "smtp" && " — active"}</Typography>
             <Button size="small" color="warning" onClick={() => del("/api/email/account").then(load)}>Remove</Button>

@@ -32,7 +32,7 @@ extraction, screening-answer resolution, inbox rule buckets and matching, scorin
 | Submission summary (`Application.submission`: channel, url, confirmation, answers, evidence, verdict) | Confirmed written by `_record` in unit-free review; dashboard renders it; a live applied run has not produced one yet |
 | Recruiter e-mail extraction (`core.contacts`) | Confirmed by unit tests (portal/no-reply filtering, dedupe) |
 | E-mail applications: SMTP account verify+store (encrypted), policy gate, drafting (model → template fallback), send with résumé, outbound log | Confirmed: account endpoint rejects a bad server; gate + template unit-tested. Suspected: a real SMTP send has not been performed |
-| Gmail OAuth sending: optional `gmail.send` scope on connect, stored scopes drive the client, Gmail preferred over SMTP when granted, MIME with résumé attachment | Confirmed by unit tests (sender resolution, message build). Suspected: no OAuth client is configured on the dev box, so a real consent + send has not been performed |
+| Gmail OAuth sending: optional `gmail.send` scope on connect, stored scopes drive the client, Gmail preferred over SMTP when granted, MIME with résumé attachment | Confirmed 2026-12-13: real consent completed with both scopes after the PKCE fix; Settings shows "Sending as … through Gmail (OAuth)". Suspected: an actual Gmail API send has not yet gone out |
 | Schema upgrade of an existing database (`_add_missing_columns`) | Confirmed 2026-12-13 on a copy of the 278-application dev database |
 | Docker build + run | Confirmed 2026-12-13: `docker compose build` succeeds after fixing the dashboard copy path; container serves `/` (200) and `/api/auth/register` (200) |
 
