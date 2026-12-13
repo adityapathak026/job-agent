@@ -30,7 +30,7 @@ You need **one** of the two paths below. Docker is simpler. Pick it unless you w
 ## 2. Clone the repo
 
 ```bash
-git clone https://github.com/<owner>/job-agent.git
+git clone https://github.com/adityapathak026/job-agent.git
 cd job-agent
 ```
 
