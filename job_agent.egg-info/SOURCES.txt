@@ -1,6 +1,0 @@
-pyproject.toml
-job_agent.egg-info/PKG-INFO
-job_agent.egg-info/SOURCES.txt
-job_agent.egg-info/dependency_links.txt
-job_agent.egg-info/requires.txt
-job_agent.egg-info/top_level.txt

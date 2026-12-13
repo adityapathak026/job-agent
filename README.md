@@ -28,15 +28,20 @@ per user (dashboard toggle) and global (admin flag or `python -m app.worker.cli 
 > (one browser at a time, jittered delays, daily caps) but cannot remove the risk of an account
 > restriction. Each user must accept this at onboarding.
 
-## Run locally (macOS dev)
+## Setup
+
+New here? Follow **[SETUP.md](SETUP.md)** — every step from clone to first application, including
+how accounts and portal logins work. The short version is below.
+
+## Run locally (dev)
 
 ```bash
-~/.local/bin/uv venv --python ~/.local/bin/python3.11 .venv
-~/.local/bin/uv pip install -e ".[dev]"
+uv venv --python 3.11 .venv
+uv pip install -e ".[dev]"
 .venv/bin/python -m playwright install chromium
 (cd web && npm install && npm run build)          # dashboard -> backend/app/static
 cp .env.example .env                              # set SECRET_KEY, ENCRYPTION_KEY
-./run.sh                                          # pulls OPENROUTER/ANTHROPIC keys from Keychain
+./run.sh                                          # macOS: pulls keys from Keychain; elsewhere run uvicorn directly
 ```
 
 Open http://localhost:8000 — the first account created is the admin.
@@ -86,3 +91,7 @@ web/                   React + TS + MUI dashboard
 
 See `docs/VERIFICATION.md` for what has actually been exercised live versus written from
 documented markup (Confirmed vs Suspected).
+
+## License
+
+MIT — see `LICENSE`. Use it on your own accounts; the portal terms-of-service risk described above is yours.

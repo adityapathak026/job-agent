@@ -1,0 +1,198 @@
+# Setup guide — from clone to first application
+
+This runs **on your own computer or server**. Nothing is shared with the author: the database,
+your résumé, your portal sessions and your API keys all stay in the `data/` folder and `.env`
+file on your machine. A fresh clone has **no users** in it. You create your own account in step 4.
+
+Time needed: about 15 minutes, plus a one-time Docker image download (~2 GB).
+
+> **Before you start — read this once.** LinkedIn, Indeed and Naukri forbid automated applying in
+> their terms of service. The agent paces itself (one browser, human-like delays, a daily cap) but
+> an account restriction is still possible. Run it only on your own accounts, start in **Dry run**
+> mode, and keep the daily cap low.
+
+---
+
+## 1. Install the prerequisites
+
+You need **one** of the two paths below. Docker is simpler. Pick it unless you want to hack on the code.
+
+**Path A — Docker (recommended)**
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (macOS / Windows) or Docker Engine + Compose plugin (Linux).
+- Git.
+
+**Path B — run from source**
+
+- Python 3.11 or 3.12, Node.js 20+, Git.
+- [`uv`](https://docs.astral.sh/uv/) (fast Python package manager). Install: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+
+## 2. Clone the repo
+
+```bash
+git clone https://github.com/<owner>/job-agent.git
+cd job-agent
+```
+
+## 3. Create your `.env` file (keys and secrets)
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` in any editor and fill these in. Everything else can stay as is.
+
+| Variable | What it is | How to get it |
+|---|---|---|
+| `SECRET_KEY` | Signs your login sessions | Any long random string. Generate one: `python3 -c "import secrets;print(secrets.token_urlsafe(48))"` |
+| `ENCRYPTION_KEY` | Encrypts Gmail tokens at rest | `python3 -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"` (if that errors, run `pip install cryptography` first, or skip it until you use Gmail) |
+| `OPENROUTER_API_KEY` | Free LLM tier for scoring and drafting | Sign up at https://openrouter.ai, then Keys → Create key. Free models need no credit card. |
+| `ANTHROPIC_API_KEY` | Optional. Claude as fallback and for unfamiliar application forms | https://console.anthropic.com → API keys. Costs money per use. Leave empty to run on the free tier only. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Optional. Lets the agent read your Gmail (read-only) to detect rejections and interview invites | See step 8. Skip for now. |
+
+Never commit `.env`. It is already in `.gitignore`.
+
+## 4. Start the agent
+
+**Path A — Docker**
+
+```bash
+docker compose up -d --build
+```
+
+The first build downloads the browser image and takes a few minutes. Afterwards:
+
+```bash
+docker compose logs -f app      # watch it start; Ctrl-C to stop watching
+```
+
+**Path B — from source**
+
+```bash
+uv venv --python 3.11 .venv
+uv pip install -e ".[dev]"
+.venv/bin/python -m playwright install chromium
+(cd web && npm install && npm run build)     # builds the dashboard into backend/app/static
+PYTHONPATH=backend .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+(On macOS, `./run.sh` does the last line and also pulls API keys from Keychain if you store them there.)
+
+Then open **http://localhost:8000** in your browser.
+
+## 5. Create your account (how login works)
+
+The dashboard has its own login, separate from any job portal.
+
+1. On the login page pick the **Create account** tab, enter your name, an email and a password (8+ characters).
+2. **The first account created becomes the admin.** The admin can see all users and flip the global pause switch. If you are running this just for yourself, that is you.
+3. You are now logged in. Sessions last 7 days, then you log in again with the same email and password.
+
+Other people on the same instance (family, friends) register their own accounts the same way. Each account has its own profile, résumé, portal sessions and application history. If you do not want open registration, run the instance on `localhost` or behind a firewall so only you can reach it.
+
+## 6. Upload your résumé and fill your profile
+
+Go to **Profile**.
+
+1. Click **Upload PDF / DOCX** and pick your résumé. The agent reads the text and, using the LLM, pre-fills your profile (name, skills, years of experience, current role). On the free tier this can take up to two minutes.
+2. Review every pre-filled field and correct what is wrong. **The agent only ever asserts facts from this profile.** If a form asks something the profile does not answer, it stops and asks you instead of guessing.
+3. Fill in the screening facts: current CTC, expected CTC, notice period, locations you accept, remote preference, target titles.
+4. Click **Save**.
+
+## 7. Log in to the job portals (one-time)
+
+Go to **Portals**. You will see a card for each portal: LinkedIn, Naukri, Shine, Indeed, Wellfound.
+
+1. Click **Log in** on a portal. A live picture of the agent's own browser appears below.
+2. Click inside that picture and type exactly as you would on the real site. Your username and password go **directly to the portal**. The agent never sees, stores or logs them. It only keeps the resulting browser session, the same way your own browser stays signed in.
+3. Complete any OTP or two-factor step the same way.
+4. When the portal shows you as signed in, click **Check** on that card. The chip turns **connected**.
+5. Repeat for each portal you want to use. Skip the ones you do not use.
+
+Sessions persist across restarts until the portal expires them. When one expires, the card turns **expired** and a login task appears on **Needs you**.
+
+## 8. (Optional) Connect Gmail for outcome tracking
+
+Without Gmail the agent still tracks outcomes from each portal's "applied jobs" page. Gmail adds rejections, screening calls and interview invites that arrive by email. Access is **read-only**. The agent never sends mail.
+
+1. Go to https://console.cloud.google.com → create a project → **APIs & Services → Enable APIs** → enable **Gmail API**.
+2. **OAuth consent screen** → External → add your own Gmail address as a test user.
+3. **Credentials → Create credentials → OAuth client ID** → type **Web application**.
+   Authorised redirect URI: `http://localhost:8000/api/gmail/callback` (replace the host if you run it elsewhere; it must match `BASE_URL` in `.env`).
+4. Copy the client ID and secret into `.env`, restart the agent, then click **Connect Gmail** on the **Settings** page.
+
+## 9. Choose how cautious the agent should be
+
+Go to **Settings**.
+
+| Mode | What happens |
+|---|---|
+| **Dry run** (start here) | Searches, scores, fills forms, but never clicks submit. Review what it would have done under **Pipeline**. |
+| **Approve each** | Fills each application, then waits for your approval on **Needs you** before submitting. |
+| **Full auto** | Submits on its own. Hard stops below still apply. |
+
+Also set the **daily application cap** (default 8) and the **score threshold** (default 60 out of 100; lower means it applies to more roles).
+
+**Hard stops that always block a submit**, in any mode: résumé not attached · a required question with no profile fact · payment, Aadhaar, PAN, bank or password fields · captcha · same role at the same company already applied · daily cap reached.
+
+## 10. Run it
+
+- **Right now:** on the **Dashboard** click **Run now**. Watch progress on **Runs**.
+- **Every day:** nothing to do. A cycle runs automatically at **09:12 local time** (change `CYCLE_HOUR_LOCAL` / `CYCLE_MINUTE_LOCAL` in `.env`). Keep the computer or server on at that time.
+
+Each cycle: discover new roles on your connected portals → score them against your profile → apply to the ones above threshold, up to your cap → log everything under **Pipeline** → read portal pages and Gmail for outcomes.
+
+## 11. Check "Needs you" regularly
+
+Anything the agent refused to guess becomes a task here:
+
+- **Question** — a form asked something not in your profile. Type the answer once. It is saved to your profile and reused forever.
+- **Login / captcha** — a portal session expired or showed a captcha. Click through to the remote browser and handle it.
+- **Approval** — in Approve-each mode, review the filled form and approve or reject.
+
+## 12. Pausing and stopping
+
+- **Pause just yourself:** Dashboard → the **Agent active** switch.
+- **Pause everyone (admin):** Settings → **Operator** → **Global kill switch**, or from a terminal:
+  ```bash
+  # Docker
+  docker compose exec app python -m app.worker.cli pause
+  # from source
+  PYTHONPATH=backend .venv/bin/python -m app.worker.cli pause
+  ```
+- **Stop the service:** `docker compose down` (data is kept in the `job-agent-data` volume) or Ctrl-C the uvicorn process.
+
+## 13. Keeping it running on a server (optional)
+
+For a cycle that runs even when your laptop is closed, use a small VPS (2 vCPU, 4 GB RAM minimum; Chromium is memory-hungry).
+
+1. Install Docker on the server, clone the repo, create `.env` as in step 3.
+2. Set `BASE_URL=https://your-domain.example` in `.env` and use the same host in the Gmail redirect URI.
+3. Put a reverse proxy with HTTPS in front of port 8000, e.g. [Caddy](https://caddyserver.com): a two-line `Caddyfile` of `your-domain.example { reverse_proxy localhost:8000 }` gets you automatic TLS.
+4. `docker compose up -d --build`.
+5. Register your account **immediately** so you hold the admin seat, then restrict access (firewall, VPN or Caddy basic-auth) if you do not want strangers registering.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Naukri shows "Access Denied" | You are running the headless-shell browser. Keep `BROWSER_CHANNEL=chromium` (the default) and make sure `playwright install chromium` ran. |
+| Résumé uploaded but profile not pre-filled | No LLM tier answered. Check `OPENROUTER_API_KEY`, or run `python -m app.worker.cli llm` to see which tiers are live. Fill the profile by hand meanwhile. |
+| Portal card stays "not connected" after login | Click **Check** again after the page fully loads. If it still fails, the portal may have logged you out; log in again. |
+| Docker: Chromium crashes | `shm_size: "1gb"` is set in `docker-compose.yml`; do not remove it. Give Docker Desktop at least 4 GB RAM. |
+| Scheduled run did not happen | The machine was asleep or the container was down at 09:12. Use **Run now** or move it to a server (step 13). |
+| Jobs found but nothing applied | Expected in Dry run. Also check score threshold, daily cap, and **Needs you** for blocked submits. |
+
+## Where your data lives
+
+| Path | Contents |
+|---|---|
+| `.env` | Your keys. Never shared, never committed. |
+| `data/job-agent.db` (or the Docker volume `job-agent-data`) | Users, profiles, applications, tasks. |
+| `data/users/<id>/` | Your résumé files and the portal browser profile (cookies and sessions). |
+
+Delete these two and you are back to a fresh install.
+
+## What has actually been tested
+
+See `docs/VERIFICATION.md`. In short: discovery on LinkedIn, Naukri and Shine, LinkedIn Easy Apply up to the submit gate, and the remote-browser login flow are confirmed live. Indeed, Wellfound and company career-page (Greenhouse / Lever / Ashby) apply flows are written from their documented markup but have not yet been driven end to end. Start those in Dry run or Approve-each mode.

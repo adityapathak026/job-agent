@@ -13,7 +13,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONPATH=/srv/backend DATA_DIR=/data
 COPY pyproject.toml ./
 COPY backend/ backend/
 RUN pip install --no-cache-dir . && playwright install chromium
-COPY --from=web /web/dist backend/app/static
+COPY --from=web /backend/app/static backend/app/static
 VOLUME ["/data"]
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
