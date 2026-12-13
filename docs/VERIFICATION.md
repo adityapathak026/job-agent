@@ -24,7 +24,7 @@ extraction, screening-answer resolution, inbox rule buckets and matching, scorin
 | Scheduler armed at 09:12 Asia/Kolkata | Confirmed in server log; a scheduled firing has not been observed yet |
 | Remote browser WebSocket (frames + click/type relay) | Confirmed 2026-12-12: Aditya logged in to LinkedIn and Naukri through it; sessions persisted across fresh launches. The Shine login did not persist (user-side; retry and press Check) |
 | Gmail OAuth + triage | Suspected — needs a Google OAuth client (not configured) |
-| Docker build | Suspected — Dockerfile written, not built |
+| Docker build + run | Confirmed 2026-12-13: `docker compose build` succeeds after fixing the dashboard copy path; container serves `/` (200) and `/api/auth/register` (200) |
 
 ## Browser
 
