@@ -41,12 +41,15 @@ def configured() -> bool:
     return bool(settings.google_client_id and settings.google_client_secret)
 
 
-def _flow(state: str | None = None, scopes: list[str] | None = None) -> Flow:
+def _flow(state: str | None = None, scopes: list[str] | None = None, code_verifier: str | None = None) -> Flow:
     cfg = {"web": {"client_id": settings.google_client_id, "client_secret": settings.google_client_secret,
                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
                    "token_uri": "https://oauth2.googleapis.com/token",
                    "redirect_uris": [f"{settings.base_url}/api/gmail/callback"]}}
-    flow = Flow.from_client_config(cfg, scopes=scopes or SCOPES, state=state)
+    # PKCE: the library generates a code_verifier per Flow instance. The callback builds a
+    # fresh instance, so the verifier from the authorization step must be handed back in.
+    flow = Flow.from_client_config(cfg, scopes=scopes or SCOPES, state=state, code_verifier=code_verifier,
+                                   autogenerate_code_verifier=code_verifier is None)
     flow.redirect_uri = f"{settings.base_url}/api/gmail/callback"
     return flow
 
@@ -55,13 +58,15 @@ def scopes_for(send: bool) -> list[str]:
     return [READ_SCOPE, SEND_SCOPE] if send else [READ_SCOPE]
 
 
-def auth_url(state: str, scopes: list[str] | None = None) -> str:
-    url, _ = _flow(state, scopes).authorization_url(access_type="offline", include_granted_scopes="true", prompt="consent")
-    return url
-
-
-def exchange(code: str, state: str, scopes: list[str] | None = None) -> Credentials:
+def auth_url(state: str, scopes: list[str] | None = None) -> tuple[str, str]:
+    """(consent URL, PKCE code_verifier to keep until the callback)."""
     flow = _flow(state, scopes)
+    url, _ = flow.authorization_url(access_type="offline", include_granted_scopes="true", prompt="consent")
+    return url, flow.code_verifier or ""
+
+
+def exchange(code: str, state: str, scopes: list[str] | None = None, code_verifier: str | None = None) -> Credentials:
+    flow = _flow(state, scopes, code_verifier or None)
     flow.fetch_token(code=code)
     return flow.credentials
 

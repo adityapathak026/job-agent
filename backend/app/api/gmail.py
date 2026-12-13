@@ -17,7 +17,7 @@ from app.pipeline.track import triage_inbox
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/gmail", tags=["gmail"])
-_states: dict[str, tuple[int, list[str]]] = {}
+_states: dict[str, tuple[int, list[str], str]] = {}  # state -> (user id, scopes, PKCE verifier)
 
 
 @router.get("/status")
@@ -35,8 +35,9 @@ def connect(send: bool = False, user: User = Depends(current_user)):
         raise HTTPException(400, "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not configured on the server")
     state = secrets.token_urlsafe(24)
     scopes = gmail_oauth.scopes_for(send)
-    _states[state] = (user.id, scopes)
-    return {"url": gmail_oauth.auth_url(state, scopes)}
+    url, verifier = gmail_oauth.auth_url(state, scopes)
+    _states[state] = (user.id, scopes, verifier)
+    return {"url": url}
 
 
 def _fail(reason: str) -> RedirectResponse:
@@ -53,9 +54,9 @@ def callback(state: str = "", code: str = "", error: str = ""):
     entry = _states.pop(state, None)
     if entry is None:
         return _fail("login session expired or the server restarted mid-way; click Connect Gmail again")
-    uid, scopes = entry
+    uid, scopes, verifier = entry
     try:
-        creds = gmail_oauth.exchange(code, state, scopes)
+        creds = gmail_oauth.exchange(code, state, scopes, verifier)
     except Exception as e:
         log.exception("gmail token exchange failed")
         return _fail(f"token exchange failed: {type(e).__name__}: {str(e)[:200]}")
