@@ -13,7 +13,11 @@ from app.api.deps import admin_user, current_user
 from app.browser.session import BROWSER_LOCK
 from app.db.models import (STATUSES, Application, EmailEvent, GlobalFlag, HumanTask, OAuthToken, OutboundEmail,
                            PortalSession, Posting, Resume, Run, User, utcnow)
+from app.core import brief as brief_mod, insights
+from app.core.profile_schema import Profile
+from app.db.models import EmailEvent as _EE, ProfileFact as _PF
 from app.inbox import outbound
+from app.pipeline import digest
 from app.db.session import get_db
 from app.llm import router as llm_router
 from app.pipeline.cycle import run_cycle
@@ -68,7 +72,8 @@ def _ser_app(a: Application) -> dict:
     return {"id": a.id, "status": a.status, "score": a.score, "why": a.why, "breakdown": a.breakdown,
             "notes": a.notes, "answers": a.answers, "evidence": a.evidence, "history": a.history,
             "applied_at": a.applied_at, "updated_at": a.updated_at, "mode_at_submit": a.mode_at_submit,
-            "submission": a.submission or {}, "contact_emails": p.contact_emails or [],
+            "submission": a.submission or {}, "contact_emails": p.contact_emails or [], "brief": a.brief or {},
+            "agency": bool((p.raw or {}).get("agency")),
             "posting": {"id": p.id, "source": p.source, "url": p.url, "company": p.company, "title": p.title,
                         "location": p.location, "salary": p.salary, "experience": p.experience, "posted": p.posted,
                         "easy_apply": p.easy_apply, "apply_url": p.apply_url,
@@ -223,6 +228,57 @@ async def approve_all(body: ApproveAll, user: User = Depends(current_user), db: 
         except HTTPException:
             started = False
     return {"approved": n, "emails_sent": sent, "errors": errors, "run_started": started}
+
+
+@router.post("/applications/{aid}/brief")
+async def make_brief(aid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Generate (or regenerate) the interview brief for one application."""
+    a = db.get(Application, aid)
+    if not a or a.user_id != user.id:
+        raise HTTPException(404)
+    prof = Profile.model_validate(user.profile.data or {})
+    facts = [(r.pattern, r.answer) for r in db.scalars(select(_PF).where(_PF.user_id == user.id)).all()]
+    mails = db.scalars(select(_EE).where(_EE.application_id == a.id).order_by(_EE.id.desc()).limit(5)).all()
+    thread = "\n".join(f"{m.received_at.date() if m.received_at else ''} {m.subject}: {m.summary}" for m in mails)
+    a.brief = await brief_mod.build(prof, facts, a.posting.company, a.posting.title, a.posting.description, thread)
+    db.commit()
+    return a.brief
+
+
+@router.get("/insights")
+def get_insights(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    prof = Profile.model_validate(user.profile.data or {})
+    rows = db.scalars(select(Application).join(Posting).where(Application.user_id == user.id)).all()
+    return insights.compute([{"id": a.id, "score": a.score, "status": a.status, "history": a.history or [],
+                              "source": a.posting.source, "title": a.posting.title} for a in rows],
+                            prof.submission.score_threshold)
+
+
+class ThresholdIn(BaseModel):
+    threshold: int
+
+
+@router.post("/insights/threshold")
+def set_threshold(body: ThresholdIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    prof = Profile.model_validate(user.profile.data or {})
+    prof.submission.score_threshold = max(0, min(100, body.threshold))
+    user.profile.data = prof.model_dump()
+    db.commit()
+    return {"score_threshold": prof.submission.score_threshold}
+
+
+@router.get("/digest/preview")
+def digest_preview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    subject, body = digest.build_digest(db, user)
+    return {"subject": subject, "body": body}
+
+
+@router.post("/digest/send")
+async def digest_send(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    ok = await digest.send_digest(db, user)
+    if not ok:
+        raise HTTPException(400, "no sending account or e-mail address; connect Gmail with sending or add SMTP")
+    return {"sent": True}
 
 
 @router.get("/emails")

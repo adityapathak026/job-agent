@@ -43,6 +43,16 @@ def pause(on: bool = True):
     typer.echo(f"global paused = {on}")
 
 
+@cli.command("seed-demo")
+def seed_demo(email: str = "demo@example.com", password: str = "demo-demo-1"):
+    """Create a DEMO account with three weeks of plausible, labelled activity (dry_run mode)."""
+    from app.worker.seed_demo import seed
+    init_db()
+    with SessionLocal() as db:
+        n = seed(db, email, password)
+    typer.echo(f"seeded {n} demo applications for {email} / {password} (mode: dry_run)")
+
+
 @cli.command()
 def llm():
     from app.llm.router import health

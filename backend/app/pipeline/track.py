@@ -12,7 +12,7 @@ from app.browser import humanize
 from app.core.identity import canon_url, role_key
 from app.core.profile_schema import Profile
 from app.db.models import LIVE_STATUSES, Application, OAuthToken, PortalSession, Posting
-from app.inbox import classify, gmail_client, match
+from app.inbox import calendar as cal, classify, gmail_client, match
 from app.portals.registry import ADAPTERS
 
 log = logging.getLogger(__name__)
@@ -31,7 +31,7 @@ async def triage_inbox(db: Session, user_id: int, rlog) -> dict:
     if not apps:
         return {"connected": True, "tracked": 0}
     mails = await gmail_client.fetch_recent(db, tok, days=14)
-    counts: dict = {"connected": True, "mails": len(mails), "updated": 0, "unmatched": 0, "needs_reply": 0}
+    counts: dict = {"connected": True, "mails": len(mails), "updated": 0, "unmatched": 0, "needs_reply": 0, "interviews_scheduled": 0}
     for m in mails:
         ev = await classify.classify_and_store(db, user_id, m, apps)
         if ev is None:
@@ -41,11 +41,38 @@ async def triage_inbox(db: Session, user_id: int, rlog) -> dict:
         app = match.apply_update(db, ev, apps)
         if app:
             counts["updated"] += 1
+            if ev.bucket == "interview":
+                try:
+                    if await schedule_interview(db, tok, app, m, rlog):
+                        counts["interviews_scheduled"] += 1
+                except Exception as e:
+                    rlog(f"interview slot for #{app.id}: {type(e).__name__}: {str(e)[:120]}")
         elif ev.bucket in ("rejection", "interview", "screening", "offer"):
             counts["unmatched"] += 1
     db.commit()
     rlog(f"inbox: {counts}")
     return counts
+
+
+async def schedule_interview(db: Session, tok: OAuthToken, app: Application, m: dict, rlog) -> bool:
+    """Read a confirmed slot out of an interview mail; record it and put it on the calendar when allowed."""
+    slot = await cal.extract_slot(m.get("sender", ""), m.get("subject", ""), m.get("body", ""), m.get("received_at"))
+    if not slot:
+        return False
+    existing = (app.submission or {}).get("interview") or {}
+    if existing.get("start") == slot["start"]:
+        return False
+    info = {**slot, "source_message_id": m["id"], "event_id": existing.get("event_id", "")}
+    if cal.can_calendar(tok) and not info["event_id"]:
+        desc = f"{app.posting.company} — {app.posting.title}\nPosting: {app.posting.url}\nFrom mail: {m.get('subject', '')}"
+        info["event_id"] = await cal.create_event(tok, f"Interview: {app.posting.company} — {app.posting.title}", desc, slot)
+        rlog(f"#{app.id} interview {slot['start']} added to Google Calendar")
+    else:
+        rlog(f"#{app.id} interview slot {slot['start']} recorded (calendar scope not granted)" if not cal.can_calendar(tok)
+             else f"#{app.id} interview slot updated to {slot['start']}")
+    app.submission = {**(app.submission or {}), "interview": info}
+    app.move(app.status, f"interview on {slot['start'][:16].replace('T', ' ')}")
+    return True
 
 
 async def portal_statuses(db: Session, user_id: int, browser, prof: Profile, rlog) -> dict:

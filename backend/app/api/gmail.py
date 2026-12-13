@@ -28,16 +28,17 @@ def status(user: User = Depends(current_user), db: Session = Depends(get_db)):
     tok = db.scalar(select(OAuthToken).where(OAuthToken.user_id == user.id, OAuthToken.provider == "gmail"))
     return {"configured": gmail_oauth.configured(), "connected": bool(tok),
             "account": tok.account_email if tok else "", "last_sync": tok.last_sync if tok else None,
-            "can_send": bool(tok) and gmail_oauth.can_send(tok.encrypted)}
+            "can_send": bool(tok) and gmail_oauth.can_send(tok.encrypted),
+            "can_calendar": bool(tok) and gmail_oauth.has_scope(tok.encrypted, gmail_oauth.CAL_SCOPE)}
 
 
 @router.post("/connect")
-def connect(send: bool = False, user: User = Depends(current_user)):
-    """`send=true` also asks for gmail.send so applications can be e-mailed from this Gmail."""
+def connect(send: bool = False, calendar: bool = False, user: User = Depends(current_user)):
+    """`send=true` adds gmail.send (application e-mails); `calendar=true` adds calendar.events (interview slots)."""
     if not gmail_oauth.configured():
         raise HTTPException(400, "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not configured on the server")
     state = secrets.token_urlsafe(24)
-    scopes = gmail_oauth.scopes_for(send)
+    scopes = gmail_oauth.scopes_for(send, calendar)
     url, verifier = gmail_oauth.auth_url(state, scopes)
     _states[state] = (user.id, scopes, verifier)
     return {"url": url}

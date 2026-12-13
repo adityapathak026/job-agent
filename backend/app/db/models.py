@@ -72,6 +72,9 @@ class Resume(Base):
     path: Mapped[str] = mapped_column(Text)
     text: Mapped[str] = mapped_column(Text, default="")
     is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    focus: Mapped[str | None] = mapped_column(Text, default="")            # keywords this version is strongest for
+    tailored_for: Mapped[int | None] = mapped_column(Integer)               # application id when generated per posting
+    tailoring: Mapped[dict | None] = mapped_column(JSON, default=dict)      # what changed vs the base résumé
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -81,9 +84,10 @@ class PortalSession(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     portal: Mapped[str] = mapped_column(String(32))
-    status: Mapped[str] = mapped_column(String(16), default="never")  # never|connected|expired
+    status: Mapped[str] = mapped_column(String(16), default="never")  # never|connected|expired|paused
     last_checked: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str] = mapped_column(Text, default="")
+    health: Mapped[dict | None] = mapped_column(JSON, default=dict)  # stop-loss counters: captchas, denials, failures
 
 
 class Posting(Base):
@@ -128,6 +132,7 @@ class Application(Base):
     # What actually went out, for the user to audit: channel, url, confirmation text,
     # résumé, answers, screenshots, verdict. Written once per submit attempt.
     submission: Mapped[dict] = mapped_column(JSON, default=dict)
+    brief: Mapped[dict | None] = mapped_column(JSON, default=dict)  # interview prep, generated once a conversation starts
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow,
                                                  onupdate=utcnow)

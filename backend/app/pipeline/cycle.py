@@ -17,6 +17,7 @@ from app.browser import humanize
 from app.browser.session import BrowserSession
 from app.config import settings
 from app.core import answers as answers_mod
+from app.core import brief as brief_mod, portal_health, routing, similarity, tailor
 from app.core.contacts import extract_emails
 from app.core.identity import canon_url, role_key
 from app.core.preflight import GateContext, known_answer_terms
@@ -26,7 +27,7 @@ from app.db.models import (REAPPLYABLE, Application, GlobalFlag, HumanTask, OAut
                            ProfileFact, Resume, Run, User, utcnow)
 from app.db.session import SessionLocal
 from app.inbox import alerts, outbound
-from app.pipeline import followup, track
+from app.pipeline import digest, followup, track
 from app.portals.ats import boards
 from app.portals.ats.generic_form import apply_generic
 from app.portals.base import ApplyContext, ApplyResult, PostingData
@@ -198,12 +199,24 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             if not ps:
                 ps = PortalSession(user_id=user_id, portal=name)
                 db.add(ps)
+            if ps.status == "paused":
+                rlog(f"{name}: paused by stop-loss ({ps.note}) — skipped until you resume it on Portals")
+                continue
             page = await browser.page(name)
             try:
                 logged_in = await adapter.is_logged_in(page)
             except Exception as e:
                 rlog(f"{name}: login check failed: {e}")
                 logged_in = False
+            if prof.submission.stop_loss:
+                try:
+                    body_txt = await common_page_text(page)
+                except Exception:
+                    body_txt = ""
+                ps.health, why = portal_health.record(ps.health, "page", body_txt)
+                if why:
+                    _pause_portal(db, user_id, ps, why, rlog)
+                    continue
             ps.last_checked = utcnow()
             if not logged_in:
                 ps.status = "expired" if ps.status == "connected" else ps.status
@@ -229,7 +242,13 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                 continue
             except Exception as e:
                 rlog(f"{name}: search failed: {e}")
+                if prof.submission.stop_loss:
+                    ps.health, why = portal_health.record(ps.health, "failure")
+                    if why:
+                        _pause_portal(db, user_id, ps, why, rlog)
+                db.commit()
                 continue
+            ps.health, _ = portal_health.record(ps.health, "ok")
             counts["scanned"][name] = len(rows)
             rlog(f"{name}: {len(rows)} postings")
             discovered.extend(rows)
@@ -273,6 +292,23 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                 counts["skipped"] += 1
             else:
                 new_apps.append(app)
+        # Same job under another source or a staffing agency: compare descriptions, not just keys.
+        live_rows = db.scalars(select(Application).join(Posting).where(
+            Application.user_id == user_id, Application.status.in_(("applied", "incomplete", "screening", "interviewing", "offer", "rejected")),
+            Posting.description != "")).all()
+        live_dicts = [{"id": a.id, "title": a.posting.title, "company": a.posting.company, "description": a.posting.description, "status": a.status} for a in live_rows]
+        kept = []
+        for app in new_apps:
+            p = app.posting
+            if similarity.is_agency(p.company, p.description):
+                p.raw = {**(p.raw or {}), "agency": True}
+            dup = similarity.find_duplicate({"title": p.title, "company": p.company, "description": p.description}, live_dicts) if p.description else None
+            if dup:
+                app.move("skipped", f"duplicate of #{dup['id']} ({dup['company']}) via another source, {int(dup['similarity'] * 100)}% same text")
+                counts["skipped"] += 1
+            else:
+                kept.append(app)
+        new_apps = kept
         counts["new"] = len(new_apps)
         db.commit()
         # Alert links arrive as bare ids: read title, company and text on the portal before scoring.
@@ -351,7 +387,12 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
             async def _why(_p=posting, _prof=prof, _facts=facts) -> str | None:
                 return await answers_mod.draft_why_role(_prof, _facts, _p.company, _p.title, _p.description)
 
-            ctx = ApplyContext(profile=prof, resume_path=resume.path, gate=gate, answer=_answer, why_role=_why,
+            chosen_path, chosen_name = resume.path, resume.filename
+            try:
+                chosen_path, chosen_name = await _resume_for(db, user_id, app, prof, resume, rlog, counts)
+            except Exception as e:
+                rlog(f"#{app.id} résumé selection failed ({type(e).__name__}); using primary")
+            ctx = ApplyContext(profile=prof, resume_path=chosen_path, gate=gate, answer=_answer, why_role=_why,
                                evidence_dir=evidence_dir, tag=f"app-{app.id}", log=rlog, facts=facts)
             try:
                 if adapter:
@@ -377,7 +418,13 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
                 res = ApplyResult("failed", f"exception: {type(e).__name__}: {str(e)[:160]}")
                 rlog(f"#{app.id} exception\n{traceback.format_exc()}")
 
-            _record(db, user_id, app, res, mode, resume.filename, counts, rlog)
+            if res.outcome == "needs_human" and (res.pending_question or {}).get("question") == "captcha" and prof.submission.stop_loss:
+                ps_row = db.scalar(select(PortalSession).where(PortalSession.user_id == user_id, PortalSession.portal == posting.source))
+                if ps_row:
+                    ps_row.health, why = portal_health.record(ps_row.health, "captcha")
+                    if why:
+                        _pause_portal(db, user_id, ps_row, why, rlog)
+            _record(db, user_id, app, res, mode, chosen_name, counts, rlog)
             db.commit()
             try:
                 await _maybe_email(db, user_id, app, res.outcome, prof, facts, resume, mode, counts, rlog)
@@ -402,6 +449,82 @@ async def _cycle(db: Session, run: Run, user_id: int, counts: dict, rlog: RunLog
         except Exception as e:
             rlog(f"follow-up step failed: {type(e).__name__}: {str(e)[:160]}")
         db.commit()
+        # ---- Prepare: briefs for conversations that have none yet ------------------
+        try:
+            counts["briefs"] = await _prepare_briefs(db, user_id, prof, facts, rlog)
+        except Exception as e:
+            rlog(f"brief step failed: {type(e).__name__}: {str(e)[:160]}")
+        db.commit()
+        try:
+            await digest.notify_after_run(db, user, counts, rlog)
+        except Exception as e:
+            rlog(f"notification failed: {type(e).__name__}: {str(e)[:160]}")
+
+
+async def common_page_text(page) -> str:
+    from app.portals import common
+    return await common.page_text(page)
+
+
+def _pause_portal(db: Session, user_id: int, ps: PortalSession, why: str, rlog: RunLogger) -> None:
+    ps.status, ps.note = "paused", why
+    _human_task(db, user_id, "setup", f"{ps.portal} paused by stop-loss: {why}",
+                {"portal": ps.portal, "page": "/portals",
+                 "hint": "Check the account in your own browser. Resume the portal from the Portals page when it looks normal."})
+    rlog(f"{ps.portal}: STOP-LOSS — {why}. Portal paused; nothing more will be done there until you resume it.")
+    db.commit()
+
+
+async def _resume_for(db: Session, user_id: int, app: Application, prof: Profile, primary: Resume, rlog: RunLogger,
+                      counts: dict) -> tuple[str, str]:
+    """Route to the best uploaded résumé, then tailor it for this posting (both optional)."""
+    p = app.posting
+    base = primary
+    if prof.submission.resume_routing:
+        rows = db.scalars(select(Resume).where(Resume.user_id == user_id, Resume.tailored_for.is_(None))).all()
+        pick = routing.choose_resume([{"id": r.id, "is_primary": r.is_primary, "focus": r.focus or "", "text": r.text or ""} for r in rows],
+                                     p.title, p.description or "")
+        if pick and pick["id"] != primary.id:
+            base = next(r for r in rows if r.id == pick["id"])
+            rlog(f"#{app.id} résumé: {base.filename} ({pick['reason']})")
+    app.submission = {**(app.submission or {}), "resume": {"base": base.filename, "base_id": base.id}}
+    if not (prof.submission.tailor_resume and p.description and (base.text or "").strip()) or counts.get("tailored", 0) >= 6:
+        return base.path, base.filename
+    existing = db.scalar(select(Resume).where(Resume.user_id == user_id, Resume.tailored_for == app.id))
+    if existing and Path(existing.path).exists():
+        return existing.path, existing.filename
+    out = settings.user_dir(user_id) / "resumes" / "tailored" / f"app-{app.id}.pdf"
+    t = await tailor.tailor_to_file(prof, base.text, p.company, p.title, p.description, out)
+    if not t:
+        rlog(f"#{app.id} tailoring skipped (no model tier or nothing usable); using {base.filename}")
+        return base.path, base.filename
+    row = Resume(user_id=user_id, filename=f"{Path(base.filename).stem} — {p.company or 'tailored'}.pdf", path=str(out),
+                 text=base.text, is_primary=False, focus=base.focus, tailored_for=app.id,
+                 tailoring={"base_id": base.id, "base": base.filename, "headline": t.get("headline"), "changes": t.get("changes"),
+                            "dropped": t.get("dropped"), "drafted_by": t.get("drafted_by")})
+    db.add(row)
+    db.flush()
+    counts["tailored"] = counts.get("tailored", 0) + 1
+    app.submission = {**(app.submission or {}), "resume": {"base": base.filename, "base_id": base.id, "tailored_id": row.id,
+                                                           "tailored": row.filename, "changes": t.get("changes"), "dropped": len(t.get("dropped") or [])}}
+    rlog(f"#{app.id} tailored résumé ready: {row.filename} ({len(t.get('changes') or [])} changes, {len(t.get('dropped') or [])} unsupported lines removed)")
+    return str(out), row.filename
+
+
+async def _prepare_briefs(db: Session, user_id: int, prof: Profile, facts: list[tuple[str, str]], rlog: RunLogger, cap: int = 3) -> int:
+    from app.db.models import EmailEvent
+    rows = db.scalars(select(Application).join(Posting).where(
+        Application.user_id == user_id, Application.status.in_(("screening", "interviewing", "offer")))).all()
+    n = 0
+    for app in rows:
+        if (app.brief or {}).get("likely_questions") or n >= cap:
+            continue
+        mails = db.scalars(select(EmailEvent).where(EmailEvent.application_id == app.id).order_by(EmailEvent.id.desc()).limit(5)).all()
+        thread = "\n".join(f"{m.received_at.date() if m.received_at else ''} {m.subject}: {m.summary}" for m in mails)
+        app.brief = await brief_mod.build(prof, facts, app.posting.company, app.posting.title, app.posting.description, thread)
+        n += 1
+        rlog(f"#{app.id} interview brief prepared ({app.brief.get('drafted_by')})")
+    return n
 
 
 def _manual(reason: str, url: str, evidence: list[str] | None = None, answers: dict | None = None) -> ApplyResult:

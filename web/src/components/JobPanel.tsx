@@ -4,6 +4,8 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { api, post, token } from "../api";
+import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
+import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import { fonts, tokens } from "../theme";
 import { KeyValue, ScoreRing, StatusChip, TimeAgo, sourceLabel, statusMeta } from "./ui";
 import { useToast } from "./Toast";
@@ -49,6 +51,8 @@ export default function JobPanel({ app, onClose, onChanged }: { app: any | null;
   const [emails, setEmails] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [brief, setBrief] = useState<any>(null);
+  useEffect(() => { setBrief(app?.brief || null); }, [app?.id, app?.updated_at]);
   useEffect(() => {
     if (!app) return;
     api(`/api/emails?application_id=${app.id}`).then(setEmails).catch(() => setEmails([]));
@@ -72,6 +76,7 @@ export default function JobPanel({ app, onClose, onChanged }: { app: any | null;
               <StatusChip status={app.status} />
               <Chip size="small" variant="outlined" label={sourceLabel(p.source)} />
               {p.easy_apply && <Chip size="small" variant="outlined" label="Easy Apply" />}
+              {app.agency && <Tooltip title="The poster looks like a staffing agency hiring for a client"><Chip size="small" variant="outlined" label="agency" sx={{ color: tokens.amber }} /></Tooltip>}
               {p.salary && <Chip size="small" variant="outlined" label={p.salary} />}
               {p.experience && <Chip size="small" variant="outlined" label={p.experience} />}
             </Stack>
@@ -106,6 +111,47 @@ export default function JobPanel({ app, onClose, onChanged }: { app: any | null;
             </Alert>
           );
         })}
+
+        {s.interview?.start && (
+          <Alert severity="info" sx={{ mb: 2 }} action={s.interview.meeting_link ? <Button size="small" href={s.interview.meeting_link} target="_blank" rel="noreferrer">Join</Button> : undefined}>
+            <b>Interview {new Date(s.interview.start).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</b>
+            {s.interview.location && ` · ${s.interview.location}`}{s.interview.event_id ? " · on your Google Calendar" : " · not on a calendar (allow calendar access in Settings)"}
+          </Alert>
+        )}
+
+        {(["screening", "interviewing", "offer"].includes(app.status) || brief?.likely_questions?.length) && (
+          <Section title="Interview brief" defaultOpen>
+            {!brief?.likely_questions?.length ? (
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Typography variant="body2" color="text.secondary">No brief yet. It is prepared automatically at the end of a run; you can also build it now.</Typography>
+                <Button size="small" variant="contained" startIcon={<AutoAwesomeRoundedIcon />} disabled={busy} onClick={() => act(async () => setBrief(await post(`/api/applications/${app.id}/brief`)), "Brief ready")}>Prepare</Button>
+              </Stack>
+            ) : (
+              <Stack spacing={1.5}>
+                {brief.company_notes?.length > 0 && <Box><Typography variant="caption">About the company and role</Typography>{brief.company_notes.map((x: string, i: number) => <Typography key={i} variant="body2">• {x}</Typography>)}</Box>}
+                {brief.likely_questions?.length > 0 && <Box><Typography variant="caption">Likely questions</Typography>{brief.likely_questions.map((q: any, i: number) => <Typography key={i} variant="body2">• <b>{q.q}</b>{q.angle && <Box component="span" sx={{ color: tokens.ink3 }}> — {q.angle}</Box>}</Typography>)}</Box>}
+                {brief.your_matches?.length > 0 && <Box><Typography variant="caption">Your strongest matches</Typography>{brief.your_matches.map((x: string, i: number) => <Typography key={i} variant="body2">• {x}</Typography>)}</Box>}
+                {brief.gaps?.length > 0 && <Box><Typography variant="caption">Gaps to prepare for</Typography>{brief.gaps.map((x: string, i: number) => <Typography key={i} variant="body2" sx={{ color: tokens.amber }}>• {x}</Typography>)}</Box>}
+                {brief.questions_to_ask?.length > 0 && <Box><Typography variant="caption">Questions to ask them</Typography>{brief.questions_to_ask.map((x: string, i: number) => <Typography key={i} variant="body2">• {x}</Typography>)}</Box>}
+                {brief.logistics?.length > 0 && <Box><Typography variant="caption">Logistics from the thread</Typography>{brief.logistics.map((x: string, i: number) => <Typography key={i} variant="body2">• {x}</Typography>)}</Box>}
+                <Stack direction="row" spacing={1} alignItems="center"><Typography variant="caption">drafted by {brief.drafted_by}</Typography><Button size="small" disabled={busy} onClick={() => act(async () => setBrief(await post(`/api/applications/${app.id}/brief`)), "Brief regenerated")}>Regenerate</Button></Stack>
+              </Stack>
+            )}
+          </Section>
+        )}
+
+        {s.resume?.base && (
+          <Section title="Résumé used" defaultOpen={!!s.resume.tailored}>
+            <Stack spacing={0.75}>
+              <Typography variant="body2">Base: <b>{s.resume.base}</b></Typography>
+              {s.resume.tailored ? (<>
+                <Stack direction="row" spacing={1} alignItems="center"><Typography variant="body2">Tailored: <b>{s.resume.tailored}</b></Typography><Button size="small" startIcon={<DownloadRoundedIcon />} onClick={async () => { const r = await fetch(`/api/resumes/${s.resume.tailored_id}/download`, { headers: { Authorization: `Bearer ${token()}` } }); window.open(URL.createObjectURL(await r.blob())); }}>Open PDF</Button></Stack>
+                {s.resume.changes?.length > 0 && <Box><Typography variant="caption">What changed versus the base (nothing was added)</Typography>{s.resume.changes.map((c: string, i: number) => <Typography key={i} variant="body2">• {c}</Typography>)}</Box>}
+                {s.resume.dropped > 0 && <Typography variant="caption">{s.resume.dropped} line(s) the model proposed were removed because the base résumé does not support them.</Typography>}
+              </>) : <Typography variant="caption">Sent as uploaded.</Typography>}
+            </Stack>
+          </Section>
+        )}
 
         {(app.why || (app.breakdown && Object.keys(app.breakdown).length > 0)) && (
           <Section title="Why this match">

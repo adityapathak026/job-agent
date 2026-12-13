@@ -5,13 +5,15 @@ import { mix, tokens } from "../theme";
 import { useApp } from "../components/AppContext";
 import { useToast } from "../components/Toast";
 import { Dot, PageHeader, Panel, SkeletonRows, sourceLabel } from "../components/ui";
+import { Tooltip } from "@mui/material";
 import { useThemeMode } from "../components/ThemeMode";
 import { ToggleButton, ToggleButtonGroup } from "@mui/material";
 import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
 import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
 import BrightnessAutoRoundedIcon from "@mui/icons-material/BrightnessAutoRounded";
 
-const SECTIONS = [["appearance", "Appearance"], ["autonomy", "Autonomy"], ["followups", "Follow-ups"], ["portals", "Portals"], ["sending", "Sending e-mail"], ["gmail", "Gmail"]];
+const SECTIONS = [["appearance", "Appearance"], ["autonomy", "Autonomy"], ["resumes", "Résumés"], ["followups", "Follow-ups"], ["safety", "Account safety"], ["notifications", "Notifications"], ["portals", "Portals"], ["sending", "Sending e-mail"], ["gmail", "Gmail"]];
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 export default function Settings() {
   const toast = useToast();
@@ -27,6 +29,8 @@ export default function Settings() {
   const [flags, setFlags] = useState<any>(null);
   const [busy, setBusy] = useState("");
   const [allowSend, setAllowSend] = useState(true);
+  const [allowCal, setAllowCal] = useState(true);
+  const [preview, setPreview] = useState("");
   const [showSmtp, setShowSmtp] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const qs = new URLSearchParams(location.search);
@@ -99,12 +103,40 @@ export default function Settings() {
               </Stack>
             </Panel>
 
+            <Panel id="resumes" title="Résumés" caption="Several uploaded versions can be routed per posting, and the chosen one re-emphasised for the job. Nothing is ever added that the base résumé does not contain; the side panel shows exactly what moved.">
+              <Stack spacing={1}>
+                <FormControlLabel control={<Switch checked={s.resume_routing !== false} onChange={(e) => setS("resume_routing", e.target.checked)} />} label={<Opt label="Route to the best uploaded résumé" hint="Uses each résumé's focus keywords (set them on the Profile page)." />} />
+                <FormControlLabel control={<Switch checked={s.tailor_resume !== false} onChange={(e) => setS("tailor_resume", e.target.checked)} />} label={<Opt label="Tailor the résumé per posting" hint="Reorders and rewords for the role, renders a PDF, attaches it. Needs a model tier; falls back to the base file." />} />
+              </Stack>
+            </Panel>
+
             <Panel id="followups" title="Follow-ups" caption="When a recruiter has not replied, follow up once in the same thread. Needs Gmail connected: the agent checks for a reply first and your own e-mails restart the clock.">
               <Grid container spacing={2} alignItems="center">
                 <Grid item xs={12} md={5}><FormControlLabel control={<Switch checked={s.follow_up_enabled !== false} onChange={(e) => setS("follow_up_enabled", e.target.checked)} />} label="Follow up with recruiters who don't reply" /></Grid>
                 <Grid item xs={6} md={3}><TextField fullWidth type="number" label="Follow up after (days)" value={s.follow_up_days ?? 2} onChange={(e) => setS("follow_up_days", Number(e.target.value))} disabled={s.follow_up_enabled === false} /></Grid>
                 <Grid item xs={6} md={3}><TextField fullWidth type="number" label="Max follow-ups per job" value={s.max_follow_ups ?? 1} onChange={(e) => setS("max_follow_ups", Number(e.target.value))} disabled={s.follow_up_enabled === false} /></Grid>
               </Grid>
+            </Panel>
+
+            <Panel id="safety" title="Account safety" caption="Portals forbid automation. The agent paces itself, and with stop-loss on it also pauses a portal the moment it sees warning signs.">
+              <FormControlLabel control={<Switch checked={s.stop_loss !== false} onChange={(e) => setS("stop_loss", e.target.checked)} />} label={<Opt label="Stop-loss" hint="Pause a portal on two captchas in a day, three failures in a row, or any 'unusual activity' / 'access denied' page. You resume it from the Portals page." />} />
+            </Panel>
+
+            <Panel id="notifications" title="Notifications" caption="Mail to yourself, through the same account that sends recruiter e-mail."
+              actions={<><Button size="small" onClick={async () => { try { const r = await api("/api/digest/preview"); setPreview(`${r.subject}\n\n${r.body}`); } catch (e: any) { toast(e.message, "error"); } }}>Preview digest</Button><Button size="small" variant="outlined" onClick={async () => { try { await post("/api/digest/send"); toast("Digest sent to you"); } catch (e: any) { toast(e.message, "error"); } }}>Send now</Button></>}>
+              <Stack spacing={1}>
+                <FormControlLabel control={<Switch checked={s.notify_email !== false} onChange={(e) => setS("notify_email", e.target.checked)} />} label={<Opt label="E-mail me after a run when something needs me or a conversation moved" hint="One short mail per run, only when there is something to act on." />} />
+                <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <FormControlLabel control={<Switch checked={s.digest_enabled !== false} onChange={(e) => setS("digest_enabled", e.target.checked)} />} label={<Opt label="Weekly digest" hint="Funnel, what went out, who replied, upcoming interviews, what needs you." />} />
+                  <Select size="small" value={s.digest_weekday ?? 6} onChange={(e) => setS("digest_weekday", Number(e.target.value))} disabled={s.digest_enabled === false} sx={{ minWidth: 150 }}>
+                    {WEEKDAYS.map((d, i) => <MenuItem key={d} value={i}>{d} evening</MenuItem>)}
+                  </Select>
+                  {preview && <Box sx={{ p: 1.5, bgcolor: tokens.surfaceAlt, border: `1px solid ${tokens.line}`, borderRadius: 2 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center"><Typography variant="caption">Digest preview (what Send now would mail you)</Typography><Button size="small" onClick={() => setPreview("")}>Hide</Button></Stack>
+                  <Typography component="pre" variant="body2" sx={{ whiteSpace: "pre-wrap", fontFamily: "inherit", m: 0 }}>{preview}</Typography>
+                </Box>}
+              </Stack>
+              </Stack>
             </Panel>
 
             <Panel id="portals" title="Portals to search" caption="Which boards each run searches. Log in on the Portals page; add your own boards there too.">
@@ -148,14 +180,16 @@ export default function Settings() {
               {gmail?.connected ? (
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                   <Dot color={tokens.signal} /><Typography variant="body2"><b>{gmail.account}</b>{gmail.last_sync && <Typography component="span" variant="caption"> · last sync {new Date(gmail.last_sync).toLocaleString()}</Typography>}</Typography>
-                  {gmail.can_send ? <Chip size="small" label="can send" sx={{ bgcolor: tokens.signalSoft, color: tokens.signal }} /> : <Button size="small" onClick={async () => { const r = await post("/api/gmail/connect?send=true"); location.href = r.url; }}>Allow sending</Button>}
+                  {gmail.can_send ? <Chip size="small" label="can send" sx={{ bgcolor: tokens.signalSoft, color: tokens.signal }} /> : <Button size="small" onClick={async () => { const r = await post(`/api/gmail/connect?send=true&calendar=${gmail.can_calendar}`); location.href = r.url; }}>Allow sending</Button>}
+                  {gmail.can_calendar ? <Chip size="small" label="calendar" sx={{ bgcolor: tokens.signalSoft, color: tokens.signal }} /> : <Tooltip title="Lets the agent put confirmed interview slots on your Google Calendar with reminders"><Button size="small" onClick={async () => { const r = await post(`/api/gmail/connect?send=${gmail.can_send}&calendar=true`); location.href = r.url; }}>Allow calendar</Button></Tooltip>}
                   <Box sx={{ flex: 1 }} />
                   <Button size="small" color="warning" onClick={() => post("/api/gmail/disconnect").then(() => { toast("Gmail disconnected"); load(); })}>Disconnect</Button>
                 </Stack>
               ) : (
                 <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
-                  <Button variant="contained" disabled={!gmail?.configured} onClick={async () => { const r = await post(`/api/gmail/connect?send=${allowSend}`); location.href = r.url; }}>Connect Gmail</Button>
+                  <Button variant="contained" disabled={!gmail?.configured} onClick={async () => { const r = await post(`/api/gmail/connect?send=${allowSend}&calendar=${allowCal}`); location.href = r.url; }}>Connect Gmail</Button>
                   <FormControlLabel control={<Checkbox checked={allowSend} onChange={(e) => setAllowSend(e.target.checked)} />} label="also allow sending application e-mails from this Gmail" />
+                  <FormControlLabel control={<Checkbox checked={allowCal} onChange={(e) => setAllowCal(e.target.checked)} />} label="and put interview slots on my Google Calendar" />
                 </Stack>
               )}
             </Panel>

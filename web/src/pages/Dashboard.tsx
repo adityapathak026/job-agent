@@ -6,7 +6,8 @@ import ForumRoundedIcon from "@mui/icons-material/ForumRounded";
 import PendingActionsRoundedIcon from "@mui/icons-material/PendingActionsRounded";
 import TrendingUpRoundedIcon from "@mui/icons-material/TrendingUpRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
-import { api } from "../api";
+import { api, post } from "../api";
+import { useToast } from "../components/Toast";
 import { fonts, tokens } from "../theme";
 import { useApp } from "../components/AppContext";
 import AgentPulse from "../components/AgentPulse";
@@ -26,7 +27,14 @@ export default function Dashboard() {
   const [stats, setStats] = useState<any>(null);
   const [activity, setActivity] = useState<any[] | null>(null);
   const [sel, setSel] = useState<any>(null);
-  const loadExtras = () => { api("/api/stats").then(setStats).catch(() => {}); api("/api/activity").then(setActivity).catch(() => setActivity([])); };
+  const [insights, setInsights] = useState<any>(null);
+  const [upcoming, setUpcoming] = useState<any[]>([]);
+  const toast = useToast();
+  const loadExtras = () => {
+    api("/api/stats").then(setStats).catch(() => {}); api("/api/activity").then(setActivity).catch(() => setActivity([]));
+    api("/api/insights").then(setInsights).catch(() => {});
+    api("/api/applications?status=screening,interviewing,offer&limit=200").then((rows) => setUpcoming(rows.filter((r: any) => r.submission?.interview?.start && new Date(r.submission.interview.start).getTime() > Date.now() - 3600e3).sort((a: any, b: any) => a.submission.interview.start.localeCompare(b.submission.interview.start)))).catch(() => {});
+  };
   useEffect(() => { loadExtras(); }, [s?.last_run?.id, s?.counts?.applied]);
   const openApp = async (id: number) => { const rows = await api(`/api/applications?limit=1000`); const a = rows.find((x: any) => x.id === id); if (a) setSel(a); };
 
@@ -165,6 +173,55 @@ export default function Dashboard() {
           </Stack>
         </Grid>
       </Grid>
+
+      {upcoming.length > 0 && (
+        <Panel title="Upcoming interviews" caption="Read from your mail. Each one has a prep brief on its card.">
+          <Stack spacing={1}>
+            {upcoming.map((r) => (
+              <Box key={r.id} onClick={() => setSel(r)} sx={{ p: 1.25, border: `1px solid ${tokens.line}`, borderRadius: 2, cursor: "pointer", bgcolor: tokens.surface, display: "flex", gap: 2, alignItems: "center", "&:hover": { borderColor: tokens.lineStrong } }}>
+                <Box sx={{ textAlign: "center", minWidth: 56, fontFamily: fonts.mono }}>
+                  <Typography variant="caption" display="block">{new Date(r.submission.interview.start).toLocaleDateString(undefined, { weekday: "short" })}</Typography>
+                  <Typography sx={{ fontWeight: 600, lineHeight: 1 }}>{new Date(r.submission.interview.start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Typography>
+                </Box>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>{r.posting.company} — {r.posting.title}</Typography>
+                  <Typography variant="caption" noWrap display="block">{new Date(r.submission.interview.start).toLocaleDateString(undefined, { day: "numeric", month: "short" })}{r.submission.interview.location && ` · ${r.submission.interview.location}`}{r.submission.interview.event_id ? " · on your calendar" : ""}</Typography>
+                </Box>
+                {r.brief?.likely_questions?.length ? <Chip size="small" label="brief ready" sx={{ bgcolor: tokens.signalSoft, color: tokens.signal }} /> : <Chip size="small" variant="outlined" label="brief pending" />}
+                {r.submission.interview.meeting_link && <Button size="small" href={r.submission.interview.meeting_link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Join</Button>}
+              </Box>
+            ))}
+          </Stack>
+        </Panel>
+      )}
+
+      {insights && insights.sent > 0 && (
+        <Panel title="What's working" caption={insights.enough_data ? `${insights.positive} of ${insights.sent} submitted applications got a reply. Computed from your own outcomes.` : `${insights.sent} submitted so far. Patterns appear after about ten; here is the early picture.`}>
+          <Grid container spacing={2}>
+            <Grid item xs={12} md={4}>
+              <Typography variant="overline" display="block" sx={{ mb: 1 }}>By match score</Typography>
+              <HBars rows={insights.bands.map((b: any) => ({ label: b.band, value: b.positive, hint: `${b.positive} replies of ${b.sent} sent` }))} />
+              <Typography variant="caption" sx={{ display: "block", mt: 1 }}>replies per band · {insights.bands.map((b: any) => `${b.band}: ${b.sent} sent`).join(" · ")}</Typography>
+            </Grid>
+            <Grid item xs={12} md={4}>
+              <Typography variant="overline" display="block" sx={{ mb: 1 }}>By source</Typography>
+              <HBars rows={insights.sources.slice(0, 6).map((s: any) => ({ label: sourceLabel(s.source), value: s.positive, hint: `${s.positive} replies of ${s.sent} sent` }))} />
+            </Grid>
+            <Grid item xs={12} md={4}>
+              <Typography variant="overline" display="block" sx={{ mb: 1 }}>Title words that convert</Typography>
+              <Stack direction="row" flexWrap="wrap" useFlexGap spacing={0.75}>
+                {insights.title_words.slice(0, 10).map((w: any) => <Tooltip key={w.word} title={`${w.positive} replies of ${w.sent} applications with “${w.word}” in the title`}><Chip size="small" label={`${w.word} ${Math.round(w.rate * 100)}%`} variant="outlined" sx={{ color: w.rate >= (insights.overall_rate || 0) ? tokens.signal : tokens.ink2 }} /></Tooltip>)}
+                {!insights.title_words.length && <Typography variant="caption">not enough repeats yet</Typography>}
+              </Stack>
+            </Grid>
+          </Grid>
+          {insights.suggestion && (
+            <Alert severity="info" sx={{ mt: 2 }} action={<Button size="small" variant="contained" onClick={async () => { try { await post("/api/insights/threshold", { threshold: insights.suggestion.threshold }); toast(`Threshold set to ${insights.suggestion.threshold}`); refresh(); loadExtras(); } catch (e: any) { toast(e.message, "error"); } }}>Use {insights.suggestion.threshold}</Button>}>
+              <b>Suggested threshold {insights.suggestion.threshold}:</b> {insights.suggestion.reason}.
+            </Alert>
+          )}
+        </Panel>
+      )}
 
       {stats && (Object.keys(stats.applied_by_source).length > 0 || Object.values(stats.scores).some((v: any) => v > 0)) && (
         <Grid container spacing={2}>

@@ -97,6 +97,12 @@ class Submission(BaseModel):
     follow_up_enabled: bool = True
     follow_up_days: int = 2        # wait this long after the last touch (ours or the user's own mail)
     max_follow_ups: int = 1        # per application
+    resume_routing: bool = True    # pick the uploaded résumé whose focus best matches the posting
+    tailor_resume: bool = True     # re-emphasise (never invent) the chosen résumé for each posting
+    stop_loss: bool = True         # pause a portal on captcha bursts / access-denied / unusual-activity pages
+    notify_email: bool = True      # e-mail yourself when an interview invite lands or tasks need you
+    digest_enabled: bool = True    # weekly summary e-mail
+    digest_weekday: int = 6        # 0=Mon … 6=Sun
 
 
 class Profile(BaseModel):

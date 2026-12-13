@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -82,7 +83,31 @@ def del_fact(fid: int, user: User = Depends(current_user), db: Session = Depends
 def list_resumes(user: User = Depends(current_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(Resume).where(Resume.user_id == user.id).order_by(Resume.id.desc())).all()
     return [{"id": r.id, "filename": r.filename, "is_primary": r.is_primary, "chars": len(r.text or ""),
-             "created_at": r.created_at} for r in rows]
+             "created_at": r.created_at, "focus": r.focus or "", "tailored_for": r.tailored_for,
+             "tailoring": r.tailoring or {}} for r in rows]
+
+
+class ResumeMeta(BaseModel):
+    focus: str = ""
+
+
+@router.patch("/resumes/{rid}")
+def update_resume(rid: int, body: ResumeMeta, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """`focus`: comma-separated keywords this version is strongest for; drives routing."""
+    row = db.get(Resume, rid)
+    if not row or row.user_id != user.id:
+        raise HTTPException(404)
+    row.focus = body.focus.strip()[:500]
+    db.commit()
+    return {"id": row.id, "focus": row.focus}
+
+
+@router.get("/resumes/{rid}/download")
+def download_resume(rid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    row = db.get(Resume, rid)
+    if not row or row.user_id != user.id or not Path(row.path).exists():
+        raise HTTPException(404)
+    return FileResponse(row.path, filename=row.filename)
 
 
 @router.post("/resumes")

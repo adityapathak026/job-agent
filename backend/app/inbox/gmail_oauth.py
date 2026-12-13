@@ -16,6 +16,7 @@ from app.config import settings
 
 READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+CAL_SCOPE = "https://www.googleapis.com/auth/calendar.events"
 SCOPES = [READ_SCOPE]
 # Google may return the scopes in a different order or add openid ones; that is not an error.
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
@@ -54,8 +55,16 @@ def _flow(state: str | None = None, scopes: list[str] | None = None, code_verifi
     return flow
 
 
-def scopes_for(send: bool) -> list[str]:
-    return [READ_SCOPE, SEND_SCOPE] if send else [READ_SCOPE]
+def scopes_for(send: bool, calendar: bool = False) -> list[str]:
+    out = [READ_SCOPE] + ([SEND_SCOPE] if send else []) + ([CAL_SCOPE] if calendar else [])
+    return out
+
+
+def has_scope(encrypted: str, scope: str) -> bool:
+    try:
+        return scope in (json.loads(decrypt(encrypted)).get("scopes") or [])
+    except Exception:
+        return False
 
 
 def auth_url(state: str, scopes: list[str] | None = None) -> tuple[str, str]:

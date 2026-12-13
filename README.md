@@ -19,6 +19,13 @@ from **your own mailbox** with the résumé attached, logging every draft and se
 same thread when a recruiter has not replied after a configurable number of days, recognises e-mails you
 sent to recruiters yourself, and approvals can be granted one by one or all at once.
 
+**And:** routes between your uploaded résumés and tailors the chosen one per posting (re-emphasis only, every
+line checked against the original); detects the same job reposted by agencies or other portals; prepares an
+interview brief when a conversation starts and puts confirmed slots on your Google Calendar; shows which score
+bands, sources and title words actually convert for you and suggests a threshold; pauses a portal on captcha
+bursts or "unusual activity" pages (stop-loss); and mails you a weekly digest plus a short note after any run
+that needs you. Light and dark themes.
+
 ## Safety model
 
 The agent asserts only facts from your profile. Everything below is enforced in code
@@ -36,7 +43,19 @@ per user (dashboard toggle) and global (admin flag or `python -m app.worker.cli 
 > (one browser at a time, jittered delays, daily caps) but cannot remove the risk of an account
 > restriction. Each user must accept this at onboarding.
 
+## What it looks like
+
+![Overview](docs/screenshots/overview.png)
+![Pipeline board](docs/screenshots/board.png)
+![Application panel](docs/screenshots/panel.png)
+
+(Screenshots are from the seeded demo account: `python -m app.worker.cli seed-demo`, or `./install.sh --demo`.)
+
 ## Setup
+
+Fastest: `./install.sh` (Docker required) writes `.env` with generated secrets, asks for an OpenRouter key and
+optional invite code, and starts the stack. `./install.sh --demo` also seeds a demo account in dry-run mode.
+
 
 New here? Follow **[SETUP.md](SETUP.md)** — every step from clone to first application, including
 how accounts and portal logins work. The short version is below.

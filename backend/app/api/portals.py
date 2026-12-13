@@ -31,7 +31,8 @@ def list_portals(user: User = Depends(current_user), db: Session = Depends(get_d
         out.append({"portal": n, "label": getattr(a, "label", n), "status": rows[n].status if n in rows else "never",
                     "last_checked": rows[n].last_checked if n in rows else None, "login_url": a.login_url,
                     "custom": c is not None, "id": c.id if c else None, "search_url": c.search_url if c else "",
-                    "needs_login": bool(a.login_url)})
+                    "needs_login": bool(a.login_url), "note": rows[n].note if n in rows else "",
+                    "health": (rows[n].health or {}) if n in rows else {}})
     return out
 
 
@@ -84,6 +85,22 @@ def delete_custom_portal(pid: int, user: User = Depends(current_user), db: Sessi
     _set_portals(user, lambda ps: [p for p in ps if p != name])
     db.commit()
     return {"ok": True}
+
+
+@router.post("/portals/{portal}/resume")
+def resume_portal(portal: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Lift a stop-loss pause. The next run (or Check) verifies the session as usual."""
+    from app.core import portal_health
+    row = db.scalar(select(PortalSession).where(PortalSession.user_id == user.id, PortalSession.portal == portal))
+    if not row:
+        raise HTTPException(404)
+    row.health = portal_health.resume(row.health)
+    row.status, row.note = "expired", ""
+    for t in db.scalars(select(HumanTask).where(HumanTask.user_id == user.id, HumanTask.kind == "setup", HumanTask.resolved.is_(False))).all():
+        if (t.payload or {}).get("portal") == portal:
+            t.resolved, t.resolved_at, t.resolution = True, utcnow(), {"resumed": True}
+    db.commit()
+    return {"portal": portal, "status": row.status}
 
 
 @router.post("/portals/{portal}/connect")

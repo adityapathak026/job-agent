@@ -176,6 +176,17 @@ With Gmail connected, the agent also:
 
 Both run at the end of every daily cycle and whenever you click **Sync mail now** on the Settings page (alert mining runs during the cycle, since it needs the browser). Without Gmail connected none of this happens, and the run log says so. Mail that does need your reply is listed on the Dashboard with an **Open in Gmail** button.
 
+## 9e. Résumés, interview prep, insights and safety (all on by default)
+
+- **Several résumés.** Upload more than one on Profile and give each a *Strongest for* line (e.g. `react, typescript, frontend`). The agent picks the best version per posting and says why in the application's panel.
+- **Tailoring.** The chosen résumé is re-emphasised for the posting and rendered to a PDF: bullets reordered, wording aligned to the job's vocabulary, nothing added. Every line the model returns is checked against your original; unsupported lines are dropped and counted. The panel shows the changes and lets you open the PDF. Turn it off under Settings → Résumés if you prefer the file as uploaded.
+- **Duplicates and agencies.** The same job seen through another portal or a staffing agency is skipped with a note pointing at the original, so one job is never applied to twice. Agency posters get an "agency" tag.
+- **Interview brief.** When an application reaches Screening or Interviewing, a one-page brief is prepared from the posting and the thread: likely questions, your matching facts, gaps, questions to ask. Open the card to read it or press Prepare.
+- **Calendar.** Tick *put interview slots on my Google Calendar* when connecting Gmail (or press Allow calendar later). Confirmed slots in interview mails become events with reminders; without the scope they still appear under Upcoming interviews.
+- **What's working.** After about ten submitted applications the Overview shows reply rates by score band, source and title word, and suggests a threshold when the data supports one. One click applies it.
+- **Stop-loss.** Two captchas in a day, three failures in a row, or an "unusual activity" / "access denied" page pauses that portal and tells you. Check the account in your own browser, then press Resume on Portals.
+- **Notifications.** A short e-mail after any run that needs you or moved a conversation, and a weekly digest on the evening you choose (Settings → Notifications, with Preview and Send now).
+
 ## 10. Run it
 
 - **Right now:** on the **Dashboard** click **Run now**. Watch progress on **Runs**.
